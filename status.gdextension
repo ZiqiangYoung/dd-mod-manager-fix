@@ -1,0 +1,7 @@
+[configuration]
+entry_symbol = "dd1_status_init"
+compatibility_minimum = "4.4"
+reloadable = false
+
+[libraries]
+windows.x86_64 = "res://dd1_status_probe.dll"

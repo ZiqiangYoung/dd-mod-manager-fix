@@ -1,0 +1,14 @@
+SteamOS / Proton 11 / Windows Godot 4.7 / DD1 Mod Manager 0.9.22
+Local isolated headless runs, 2026-12-19 (UTC+08)
+Stock Desktop   bbf2963a5b9ef1458e4c9dba5d7e3da1d4a743decbc2d0188c0e4d55276e1c69
+Patched Desktop 91c253a4857df3df9844138f0d821ef1483b7952db3013dd277def20738b93b7
+Status DLL      89b70f94c6f5406b4cae521abb259bf2ec227c31af04e6af8e40cde75b1e41a4
+Stock, 540 frames: 13 Wine CreateProcessInternalW calls for Workshop helper --status
+Patched, 660 frames: 22 local observations, 0 helper process launches
+Transition test with stand-in process and mutex holder: ready -> game -> ready -> lease -> ready
+Patched, 2800 frames: 89 local observations, 0 helper process launches
+20,000 accelerated probe cycles: pass, 57,806 ms including test delay, no script or exit errors
+237 samples of desktop manager /proc descriptors and mappings: FDs 76-77, start=end 76; max FD 78; mapped regions 675-676, start=end 675
+Godot object count every 2000 iterations stayed at 1360
+Isolated file tests: install, reinstall, restore, byte-for-byte backup, refuse unknown version
+No actual playthrough or real Steam multi-hour soak in these tests.
