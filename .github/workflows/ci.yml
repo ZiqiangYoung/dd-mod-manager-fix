@@ -1,0 +1,35 @@
+name: Checks
+
+'on': [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Set up Zig
+        run: |
+          version=$(<.zig-version)
+          archive="zig-x86_64-linux-$version.tar.xz"
+          curl --fail --location --retry 3 "https://ziglang.org/download/$version/$archive" -o "$archive"
+          # Published at https://ziglang.org/download/index.json (x86_64-linux).
+          echo "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239  $archive" | sha256sum -c -
+          tar -xf "$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/zig-x86_64-linux-$version" >> "$GITHUB_PATH"
+      - name: Install development tools
+        run: |
+          python3 -m pip install --only-binary=:all: -r requirements-dev.txt
+      - name: Lint, test and cross-compile
+        run: bash check.sh --lint

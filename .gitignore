@@ -6,3 +6,10 @@ __pycache__/
 *.log
 *.dll
 *.pck
+.ruff_cache/
+.venv/
+dist/
+*.lib
+install.json
+install.lock
+.dd1status.*

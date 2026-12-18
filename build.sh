@@ -1,8 +1,31 @@
 #!/usr/bin/env bash
+# Cross-compile the Windows extension without touching the Steam installation.
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --with-tests ) ]]; then
+    echo "Usage: bash build.sh [--with-tests]" >&2
+    exit 2
+fi
+
+version=$(<.zig-version)
+zig=${ZIG:-zig}
+if ! command -v "$zig" >/dev/null || [[ $("$zig" version) != "$version" ]]; then
+    echo "Zig $version required. Set ZIG to its executable path." >&2
+    exit 1
+fi
+sha256sum -c third_party/godot/SHA256SUMS
+
 mkdir -p .build
-printf '%s  %s\n' 355ff4c6254fdd434ea16d9a8ef0f18e3f95aeb3e3f00d98db10769ece3c7fe5 gdextension_interface.h | sha256sum -c -
-zig cc -target x86_64-windows-gnu -Os -Wall -Wextra -Werror -std=c++17 \
-    -fno-exceptions -fno-rtti -fno-threadsafe-statics -shared -s status.cpp \
-    -o .build/dd1_status_probe.dll -ladvapi32
+export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$PWD/.build/zig-cache}"
+stage=$(mktemp -d .build/stage.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+flags=(-target x86_64-windows-gnu -Os -Wall -Wextra -Werror -s)
+"$zig" cc "${flags[@]}" -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
+    -Ithird_party/godot -shared native/status.cpp -o "$stage/dd1_status_probe.dll" -ladvapi32
+
+if [[ $# -eq 1 ]]; then
+    "$zig" cc "${flags[@]}" -static tests/integration/test_process.c -o "$stage/TestHolder.exe"
+    mv "$stage/TestHolder.exe" .build/
+fi
+mv "$stage/dd1_status_probe.dll" .build/
+sha256sum .build/dd1_status_probe.dll
