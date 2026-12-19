@@ -1,0 +1,1 @@
+"""Individual Mod Manager fixes."""

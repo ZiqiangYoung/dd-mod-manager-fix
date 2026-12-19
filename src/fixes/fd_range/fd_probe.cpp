@@ -190,9 +190,9 @@ void deinitialize(void *, GDExtensionInitializationLevel level) {
 }
 } // namespace
 
-extern "C" __declspec(dllexport) GDExtensionBool fix_proton_fd_range_overflow_init(
-    GDExtensionInterfaceGetProcAddress proc, GDExtensionClassLibraryPtr library,
-    GDExtensionInitialization *init) {
+extern "C" __declspec(dllexport) GDExtensionBool
+ddfix_fd_probe_init(GDExtensionInterfaceGetProcAddress proc, GDExtensionClassLibraryPtr library,
+                    GDExtensionInitialization *init) {
     resolve = proc;
     lib = library;
     init->minimum_initialization_level = GDEXTENSION_INITIALIZATION_SCENE;

@@ -8,7 +8,7 @@ var _manual_check := false
 func _init(process_factory: Callable = Callable(), clock: Callable = Callable()):
     super(Callable(self, "_status_factory"), clock)
     _standard_probe = process_factory
-    print("[fix-proton-fd-range-overflow] Native session gate installed")
+    print("[ddfix:fd-range] Native session gate installed")
 
 func retry_status() -> void:
     # An explicit Retry in the UI can still run a one-shot official check.
@@ -60,9 +60,9 @@ class LocalProbe extends RefCounted:
         var busy: bool = (bits & BUSY) != 0
         var reason := ""
         if not ok:
-            reason = "Native status could not be verified. Check fix-proton-fd-range-overflow and retry."
+            reason = "Native status could not be verified. Check dd-mod-manager-fix and retry."
         elif game:
-            reason = "Darkest Dungeon is running. Close the game to resume Steam operations; Mod Manager can stay open."
+            reason = "Close Darkest Dungeon to resume Steam operations. Mod Manager can stay open."
         elif busy:
             reason = "Another Steam helper is active. Wait for it to finish."
         var event := {
@@ -73,7 +73,7 @@ class LocalProbe extends RefCounted:
             "steam_client_running": (bits & CLIENT_RUNNING) != 0 if (bits & CLIENT_KNOWN) != 0 else null,
             "launch_ready": ok and not game and not busy, "reason": reason
         }
-        if OS.has_environment("PROTON_FD_RANGE_TRACE"):
-            print("[fix-proton-fd-range-overflow] ", JSON.stringify(event))
+        if OS.has_environment("DDFIX_TRACE"):
+            print("[ddfix:fd-range] ", JSON.stringify(event))
         event_received.emit(event)
         exited.emit(0)

@@ -1,2 +1,2 @@
 * text=auto eol=lf
-src/third_party/godot/gdextension_interface.h -text
+third_party/godot/gdextension_interface.h -text
