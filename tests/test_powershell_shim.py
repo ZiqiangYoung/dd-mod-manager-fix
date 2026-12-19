@@ -338,7 +338,7 @@ class WineTests(unittest.TestCase):
         self.prefix = self.root / "pfx"
         proton_prefix(self.prefix)
         self.files = self.root / "Proton/files"
-        self.loader = self.files / "lib/wine/i386-unix/wine64"
+        self.loader = self.files / "bin/wine64"
         self.binary = self.root / "powershell.exe"
 
     def test_saved_override_only_matches_exact_value_in_correct_section(self):
@@ -364,12 +364,12 @@ class WineTests(unittest.TestCase):
         original.symlink_to(executable(self.files / "lib/wine/x86_64-windows/powershell.exe"))
         with self.assertRaisesRegex(RuntimeError, "Cannot find Proton"):
             wine.wine_context(self.prefix)
-        for path in (self.files / "bin/wine", self.files / "bin/wine64", self.loader):
-            with self.subTest(path=path):
-                executable(path)
-                self.assertEqual(wine.wine_context(self.prefix)[0], path)
+        wine_bin = executable(self.files / "bin/wine")
+        self.assertEqual(wine.wine_context(self.prefix)[0], wine_bin)
+        executable(self.loader)
+        self.assertEqual(wine.wine_context(self.prefix)[0], self.loader)
         self.loader.chmod(0o644)
-        self.assertEqual(wine.wine_context(self.prefix)[0], self.files / "bin/wine64")
+        self.assertEqual(wine.wine_context(self.prefix)[0], wine_bin)
 
     def test_explicit_wine_and_clean_environment(self):
         alias = self.root / "alias"
@@ -395,21 +395,17 @@ class WineTests(unittest.TestCase):
             wine.wine_context(self.prefix, self.loader)
         self.assertEqual(denied.exception.errno, errno.EACCES)
 
-    def test_flush_prefers_sibling_then_proton_bin_only_for_i386_unix(self):
+    def test_flush_waits_only_for_executable_sibling_wineserver(self):
         env = {"WINEPREFIX": str(self.prefix)}
         with patch.object(wine, "_run") as run:
             wine.flush_wineserver(self.loader, env)
-            fallback = executable(self.files / "bin/wineserver")
-            wine.flush_wineserver(self.files / "lib/wine/other/wine", env)
             run.assert_not_called()
-            wine.flush_wineserver(self.loader, env)
-            run.assert_called_once_with([str(fallback), "-w"], env)
-            sibling = executable(self.loader.with_name("wineserver"))
-            run.reset_mock()
-            wine.flush_wineserver(self.loader, env)
-            run.assert_called_once_with([str(sibling), "-w"], env)
-            sibling.chmod(0o644)
-            run.reset_mock()
+            server = executable(self.files / "bin/wineserver")
+            for loader in (self.loader, self.files / "bin/wine"):
+                wine.flush_wineserver(loader, env)
+                run.assert_called_once_with([str(server), "-w"], env)
+                run.reset_mock()
+            server.chmod(0o644)
             wine.flush_wineserver(self.loader, env)
             run.assert_not_called()
 

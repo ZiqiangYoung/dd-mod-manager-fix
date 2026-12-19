@@ -2,13 +2,8 @@
 __pycache__/
 *.pyc
 *.exe
+*.dll
 *.out
 *.log
-*.dll
-*.pck
 .ruff_cache/
 .venv/
-*.lib
-install.json
-install.lock
-.dd-mod-manager-fix.*

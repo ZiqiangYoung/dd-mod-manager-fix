@@ -51,8 +51,8 @@ class LocalProbe extends RefCounted:
             return
         pending = false
         var bits: int = 0
-        if ClassDB.class_exists(&"ProtonFDProbe"):
-            var value: Variant = ClassDB.class_call_static(&"ProtonFDProbe", &"read_flags")
+        if ClassDB.class_exists(&"DDFixFDProbe"):
+            var value: Variant = ClassDB.class_call_static(&"DDFixFDProbe", &"read_flags")
             if value is int:
                 bits = value
         var ok: bool = (bits & SCAN_OK) != 0 and (bits & LOCK_KNOWN) != 0 and (bits & CLIENT_KNOWN) != 0

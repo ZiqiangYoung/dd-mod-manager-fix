@@ -328,7 +328,7 @@ too_long:
 }
 
 int wmain(int argc, wchar_t **argv) {
-    const wchar_t *encoded = NULL, *plain = NULL;
+    const wchar_t *encoded = NULL;
     if (argc >= 2 && (!wcscmp(argv[1], L"--get-override") || !wcscmp(argv[1], L"--set-override") ||
                       !wcscmp(argv[1], L"--delete-override")))
         return registry(argc, argv);
@@ -345,19 +345,14 @@ int wmain(int argc, wchar_t **argv) {
                 return fail(L"Only -WindowStyle Hidden is supported", ERROR_BAD_ARGUMENTS);
             continue;
         }
-        if (!_wcsicmp(argv[i], L"-EncodedCommand") && i + 1 < argc && !encoded && !plain) {
+        if (!_wcsicmp(argv[i], L"-EncodedCommand") && i + 1 < argc && !encoded) {
             encoded = argv[++i];
-            continue;
-        }
-        if (!_wcsicmp(argv[i], L"-Command") && i + 1 < argc && !encoded && !plain) {
-            plain = argv[++i];
             continue;
         }
         return fail(L"Unsupported PowerShell invocation", ERROR_BAD_ARGUMENTS);
     }
-    wchar_t *decoded = encoded ? decode(encoded) : NULL;
-    const wchar_t *script = plain ? plain : decoded;
-    if (!script || wcslen(script) >= LIMIT)
+    wchar_t *script = encoded ? decode(encoded) : NULL;
+    if (!script)
         return fail(L"Invalid or missing UTF-16LE command", ERROR_BAD_ARGUMENTS);
     log_line(L"REQUEST " VERSION);
     log_line(script);
@@ -381,7 +376,7 @@ int wmain(int argc, wchar_t **argv) {
                                   &startup, &process);
     DWORD error = created ? ERROR_SUCCESS : GetLastError();
     free(line);
-    free(decoded);
+    free(script);
     free(launch.file);
     free(launch.directory);
     free(launch.arguments);

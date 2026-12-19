@@ -96,8 +96,10 @@ class FdRangeTests(unittest.TestCase):
             self.fix.install(self.ctx)
             write.assert_not_called()
         self.fix.uninstall(self.ctx)
-        self.fix.uninstall(self.ctx)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self.backup.read_bytes(), self.stock)
         self.assertEqual(self.fix.status(self.ctx).state, "stock")
+        self.assertEqual(self.fix.uninstall(self.ctx), "Stock installation, no action needed.")
         self.assertEqual(self.exe.read_bytes(), self.stock)
         self.assertEqual(stat.S_IMODE(self.exe.stat().st_mode), 0o751)
         self.assertFalse(self.dll.exists())
@@ -166,7 +168,27 @@ class FdRangeTests(unittest.TestCase):
         self.probe.unlink()
         self.fix.uninstall(self.ctx)
         self.assertFalse(self.dll.exists())
+        self.assertFalse(self.record.exists())
         self.assertEqual(self.exe.read_bytes(), self.stock)
+
+    def test_uninstall_clears_leftover_record_on_stock_files(self):
+        self.fix.install(self.ctx)
+        self.exe.write_bytes(self.stock)
+        self.dll.unlink()
+        self.assertEqual(self.fix.status(self.ctx).state, "unknown")
+        self.fix.uninstall(self.ctx)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self.backup.read_bytes(), self.stock)
+        self.assertEqual(self.fix.status(self.ctx).state, "stock")
+
+    def test_uninstall_rechecks_record_before_restore(self):
+        self.fix.install(self.ctx)
+        restore = self.fix.preflight(self.ctx, "uninstall")
+        self.record.write_bytes(b"changed")
+        before = snapshot(self.root)
+        with self.assertRaisesRegex(RuntimeError, "Installation record changed"):
+            restore()
+        self.assertEqual(snapshot(self.root), before)
 
     def test_state_is_bound_to_one_installation(self):
         self.fix.install(self.ctx)
@@ -236,4 +258,38 @@ class FdRangeTests(unittest.TestCase):
                 self.assertEqual(self.exe.read_bytes(), self.stock)
                 self.assertEqual(self.backup.read_bytes(), self.stock)
                 self.assertFalse(self.dll.exists())
+                self.assertFalse(self.record.exists())
                 self.assertEqual(self.fix.status(self.ctx).state, "stock")
+
+    def fail_manager_write(self, path, *args, **kwargs):
+        if path == self.exe:
+            raise OSError("install failed")
+        write_atomic(path, *args, **kwargs)
+
+    def test_clean_rollback_preserves_preexisting_record(self):
+        self.fix.install(self.ctx)
+        self.exe.write_bytes(self.stock)
+        self.dll.unlink()
+        saved = self.record.read_bytes()
+        with (
+            patch.object(fix, "write_atomic", self.fail_manager_write),
+            self.assertRaisesRegex(OSError, "install failed"),
+        ):
+            self.fix.install(self.ctx)
+        self.assertFalse(self.dll.exists())
+        self.assertEqual(self.record.read_bytes(), saved)
+        self.assertEqual(self.fix.status(self.ctx).state, "unknown")
+
+    def test_failed_rollback_keeps_record_for_uninstall(self):
+        with (
+            patch.object(fix, "write_atomic", self.fail_manager_write),
+            patch.object(fix, "remove_verified", side_effect=OSError("removal failed")),
+            self.assertRaisesRegex(OSError, "removal failed"),
+        ):
+            self.fix.install(self.ctx)
+        self.assertEqual(json.loads(self.record.read_bytes())["dll"], digest(self.dll.read_bytes()))
+        self.assertEqual(self.fix.status(self.ctx).state, "unknown")
+        self.fix.uninstall(self.ctx)
+        self.assertFalse(self.dll.exists())
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self.fix.status(self.ctx).state, "stock")

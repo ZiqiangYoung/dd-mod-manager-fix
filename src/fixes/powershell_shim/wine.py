@@ -46,7 +46,7 @@ def wine_context(prefix: Path, explicit_wine: Path | None = None) -> tuple[Path,
     if not original.is_symlink():
         raise RuntimeError(f"Cannot locate Proton without the original PowerShell link: {original}")
     modules = original.resolve(strict=True).parent
-    for relative in ("../i386-unix/wine64", "../../../bin/wine64", "../../../bin/wine"):
+    for relative in ("../../../bin/wine64", "../../../bin/wine"):
         wine = (modules / relative).resolve()
         if wine.is_file() and os.access(wine, os.X_OK):
             return wine, env
@@ -67,9 +67,6 @@ def _run(command: list[str], env: dict[str, str]) -> str:
 def flush_wineserver(wine: Path, env: dict[str, str]) -> None:
     """Wait for Wine to persist user.reg before a read-only status check."""
     server = wine.with_name("wineserver")
-    # Proton also ships the loader in lib/wine/i386-unix with the server in bin.
-    if not server.is_file() and wine.parent.parts[-3:] == ("lib", "wine", "i386-unix"):
-        server = (wine.parent / "../../../bin/wineserver").resolve()
     if server.is_file() and os.access(server, os.X_OK):
         _run([str(server), "-w"], env)
 

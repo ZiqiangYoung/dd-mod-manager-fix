@@ -90,7 +90,7 @@ class Installation:
     game: Path
     state: Path
     current: str
-    old_dll: str | None
+    current_dll: str | None
     saved: Record | None
     record_hash: str | None
 
@@ -122,6 +122,10 @@ class Installation:
     def backup(self) -> Path:
         return backup_path(self.state)
 
+    @property
+    def is_stock(self) -> bool:
+        return self.current == pck.ORIGINAL and self.current_dll is None and self.saved is None
+
     def check_target(self) -> None:
         check(
             self.current == pck.ORIGINAL
@@ -129,25 +133,28 @@ class Installation:
             "Unknown manager version. Will not overwrite it.",
         )
         check(
-            self.old_dll is None or (self.saved is not None and self.old_dll == self.saved.dll),
+            self.current_dll is None
+            or (self.saved is not None and self.current_dll == self.saved.dll),
             "Unknown DLL. Will not overwrite or remove it.",
         )
 
     def prepare_uninstall(self) -> Change:
-        if self.current == pck.ORIGINAL and self.old_dll is None:
+        if self.is_stock:
             return lambda: "Stock installation, no action needed."
-        saved = self.saved
-        if saved is None:
+        saved, record_hash = self.saved, self.record_hash
+        if saved is None or record_hash is None:
             raise RuntimeError("Missing installation record")
         stock = read_verified(self.backup, pck.ORIGINAL) if self.current != pck.ORIGINAL else None
 
         def restore() -> str:
             require_idle()
+            check(hash_file(self.state / RECORD) == record_hash, "Installation record changed")
             if stock is not None:
                 write_atomic(self.exe, stock, self.current, saved.mode)
             check(hash_file(self.exe) == pck.ORIGINAL, "Restore failed")
-            if self.old_dll is not None:
+            if self.current_dll is not None:
                 remove_verified(self.dll, saved.dll)
+            remove_verified(self.state / RECORD, record_hash)
             return "Restored and verified original manager. Backup retained."
 
         return restore
@@ -160,7 +167,7 @@ class Installation:
             "Invalid probe. Rebuild using bash tools/build.sh",
         )
         probe_hash = digest(probe)
-        check(self.old_dll in (None, probe_hash), "Revert the previous patch before upgrading.")
+        check(self.current_dll in (None, probe_hash), "Revert the previous patch before upgrading.")
         mode = stat.S_IMODE(self.exe.stat().st_mode)
         check(mode <= 0o777, "Unexpected special permission bits on the manager")
 
@@ -169,7 +176,7 @@ class Installation:
         stock = read_verified(self.backup if backed_up else self.exe, pck.ORIGINAL)
         payload = pck.patch_manager(stock)
         patched = digest(payload)
-        if self.current == patched and self.old_dll == probe_hash:
+        if self.current == patched and self.current_dll == probe_hash:
             return lambda: "Already installed and verified."
         check(self.current == pck.ORIGINAL, "Revert the previous patch before upgrading.")
         record = Record(str(self.exe), pck.ORIGINAL, patched, probe_hash, mode)
@@ -183,7 +190,7 @@ class Installation:
             # Save recovery data before the DLL so an interrupted install can be undone.
             write_atomic(self.state / RECORD, record.encode(), self.record_hash)
             try:
-                if self.old_dll is None:
+                if self.current_dll is None:
                     write_atomic(self.dll, probe, mode=0o755)
                 write_atomic(self.exe, payload, self.current, mode)
                 check(
@@ -200,12 +207,12 @@ class Installation:
     def _rollback(self, record: Record, stock: bytes) -> None:
         if hash_file(self.exe) == record.patched:
             write_atomic(self.exe, stock, record.patched, record.mode)
-        if (
-            self.old_dll is None
-            and hash_file(self.exe) == pck.ORIGINAL
-            and hash_file(self.dll) == record.dll
-        ):
+        if hash_file(self.exe) != pck.ORIGINAL:
+            return
+        if self.current_dll is None and hash_file(self.dll) == record.dll:
             remove_verified(self.dll, record.dll)
+        if self.saved is None and hash_file(self.dll) is None:
+            remove_verified(self.state / RECORD, digest(record.encode()))
 
 
 class FdRangeFix(Fix):
@@ -225,9 +232,9 @@ class FdRangeFix(Fix):
             )
         saved = target.saved
         state: Status = "unknown"
-        if target.current == pck.ORIGINAL and target.old_dll is None:
+        if target.is_stock:
             state = "stock"
-        elif saved and target.current == saved.patched and target.old_dll == saved.dll:
+        elif saved and target.current == saved.patched and target.current_dll == saved.dll:
             state = "installed"
         return StatusReport(
             self.id,
@@ -235,7 +242,7 @@ class FdRangeFix(Fix):
             target.exe,
             (
                 ("Desktop SHA-256", target.current),
-                ("Probe SHA-256", target.old_dll or "missing"),
+                ("Probe SHA-256", target.current_dll or "missing"),
                 ("Original backup verified", str(backup_verified)),
             ),
         )

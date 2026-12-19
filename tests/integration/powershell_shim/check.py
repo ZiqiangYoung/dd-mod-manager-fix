@@ -95,9 +95,9 @@ def invocations(work: Path, loader: Path, env: dict[str, str], binary: Path) -> 
 
     missing_file = quote(windows(directory / "missing.exe"))
     missing_dir = quote(windows(directory / "missing"))
-    encoded(
-        f"Start-Process -FilePath {missing_file} -WorkingDirectory {dir_arg} -ArgumentList ''", 2
-    )
+    script = f"Start-Process -FilePath {missing_file} -WorkingDirectory {dir_arg} -ArgumentList ''"
+    encoded(script, 2)
+    invoke(["-Command", script], 160)
     encoded(
         f"Start-Process -FilePath {file_arg} -WorkingDirectory {missing_dir} -ArgumentList ''", 3
     )

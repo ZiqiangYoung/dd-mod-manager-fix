@@ -142,7 +142,7 @@ void initialize(void *, GDExtensionInitializationLevel level) {
         return;
     auto name =
         lookup<GDExtensionInterfaceStringNameNewWithUtf8Chars>("string_name_new_with_utf8_chars");
-    name(&klass, "ProtonFDProbe");
+    name(&klass, "DDFixFDProbe");
     name(&parent, "Object");
     name(&method, "read_flags");
     name(&emptyName, "");
