@@ -1,7 +1,13 @@
-"""Generate a tiny PE/PCK layout from scratch. No game assets are needed."""
+"""Synthetic installations for offline tests. No game assets or tools are needed."""
 
 import hashlib
 import struct
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+from src.core import digest
+from src.fixes.fd_range import fix, pck
 
 SECTION = 0x80 + 24
 START = 0x200
@@ -40,3 +46,48 @@ def manager(*, cache: bytes = SCRIPT.encode()) -> bytes:
     data.extend(struct.pack("<Q4s", len(data) - START, b"GDPC"))
     struct.pack_into("<II", data, SECTION + 16, len(data) - START, START)
     return bytes(data)
+
+
+@contextmanager
+def synthetic_game(game: Path, probe: Path):
+    """Accept only the synthetic manager and dependencies for this test."""
+    stock = manager()
+    (game / fix.HELPER).parent.mkdir(parents=True)
+    (game / fix.HELPER).write_bytes(b"helper")
+    (game / fix.API).write_bytes(b"api")
+    (game / fix.NAME).write_bytes(stock)
+    (game / fix.NAME).chmod(0o751)
+    probe.write_bytes(b"MZ\0ddfix_fd_probe_init\0")
+    with (
+        patch.object(pck, "ORIGINAL", digest(stock)),
+        patch.multiple(fix, HELPER_HASH=digest(b"helper"), API_HASH=digest(b"api"), PROBE=probe),
+        patch.object(fix, "require_idle") as idle,
+    ):
+        yield idle
+
+
+def proton_prefix(prefix: Path) -> None:
+    prefix.mkdir(parents=True)
+    (prefix / "system.reg").touch()
+    (prefix / "user.reg").touch()
+
+
+def executable(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+    path.chmod(0o755)
+    return path
+
+
+def snapshot(root: Path) -> dict:
+    """Detect changes, including file replacement and creation of empty directories."""
+    result = {}
+    for path in root.rglob("*"):
+        info = path.lstat()
+        data = None
+        if path.is_symlink():
+            data = path.readlink()
+        elif path.is_file():
+            data = path.read_bytes()
+        result[path] = (info.st_ino, info.st_mode, info.st_mtime_ns, data)
+    return result

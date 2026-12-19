@@ -1,23 +1,25 @@
 import hashlib
 import struct
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from src import fix_proton_fd_range_overflow as fix
+from src.core import digest
+from src.fixes.fd_range import pck
 from tests.fixtures import BYTECODE, SECTION, START, manager
 
 
 def build_fixture(data: bytes) -> bytes:
-    with patch.object(fix, "ORIGINAL", fix.digest(data)):
-        return fix.patch_manager(data)
+    with patch.object(pck, "ORIGINAL", digest(data)):
+        return pck.patch_manager(data)
 
 
 class PackTests(unittest.TestCase):
     def test_redirect_preserves_bytecode_and_other_files(self):
         original = manager()
-        before = fix.unpack(original)
+        before = pck.unpack(original)
         result = build_fixture(original)
-        after = fix.unpack(result)
+        after = pck.unpack(result)
         self.assertEqual(result, build_fixture(original))
         self.assertEqual(len(result) % 16, 0)
         self.assertEqual(
@@ -25,8 +27,8 @@ class PackTests(unittest.TestCase):
         )
         self.assertEqual(after.start, before.start)
         self.assertEqual(after.base, before.base)
-        self.assertNotIn(fix.GATE + ".remap", after.files)
-        self.assertEqual(after.files[fix.ALIAS], before.files[fix.GATE + ".remap"])
+        self.assertNotIn(pck.GATE + ".remap", after.files)
+        self.assertEqual(after.files[pck.ALIAS], before.files[pck.GATE + ".remap"])
 
         def read(name):
             entry = after.files[name]
@@ -41,17 +43,20 @@ class PackTests(unittest.TestCase):
             begin = before.base + entry.offset
             self.assertEqual(after.files[name], entry)
             self.assertEqual(read(name), original[begin : begin + entry.size])
-        self.assertEqual(read(fix.CACHE), b"res://scripts/services/OriginalSteamSessionGate.gd")
+        self.assertEqual(read(pck.CACHE), b"res://scripts/services/OriginalSteamSessionGate.gd")
         self.assertEqual(
-            read(fix.LIST),
-            b"res://example.gdextension\nres://fix_proton_fd_range_overflow.gdextension\n",
+            read(pck.LIST),
+            b"res://example.gdextension\nres://ddfix_fd_probe.gdextension\n",
         )
-        self.assertEqual(read(fix.GATE), (fix.SRC / "SessionGate.gd").read_bytes())
-        self.assertEqual(read(fix.EXT), (fix.SRC / fix.EXT).read_bytes())
+        resources = Path(pck.__file__).parent
+        self.assertEqual(read(pck.GATE), (resources / "SessionGate.gd").read_bytes())
+        self.assertEqual(read(pck.EXT), (resources / "ddfix_fd_probe.gdextension").read_bytes())
+        self.assertIn(b"res://ddfix_fd_probe.dll", read(pck.EXT))
+        self.assertIn(b"ddfix_fd_probe_init", read(pck.EXT))
 
     def test_reject_unrecognized_stock_before_parsing(self):
         with self.assertRaisesRegex(ValueError, "Unsupported"):
-            fix.patch_manager(manager())
+            pck.patch_manager(manager())
 
     def test_missing_class_reference(self):
         with self.assertRaisesRegex(ValueError, "class cache"):
@@ -59,7 +64,7 @@ class PackTests(unittest.TestCase):
 
     def test_reject_malformed_container(self):
         stock = manager()
-        table = fix.unpack(stock).table
+        table = pck.unpack(stock).table
         (name_length,) = struct.unpack_from("<I", stock, table + 4)
         entry = table + 8 + name_length
         for offset in (
@@ -88,4 +93,4 @@ class PackTests(unittest.TestCase):
     def test_truncated_trailer(self):
         for data in (b"", bytes(12), manager()[:-1]):
             with self.subTest(size=len(data)), self.assertRaises(ValueError):
-                fix.unpack(data)
+                pck.unpack(data)

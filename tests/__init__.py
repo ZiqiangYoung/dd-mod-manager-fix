@@ -1,1 +1,1 @@
-"""Offline tests for fix-proton-fd-range-overflow."""
+"""Tests for dd-mod-manager-fix."""

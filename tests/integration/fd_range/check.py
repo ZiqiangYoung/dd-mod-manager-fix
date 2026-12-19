@@ -1,15 +1,44 @@
 """Observe helper launches, reported states and resource usage in a scratch prefix."""
 
 import json
-import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
 
-from src import fix_proton_fd_range_overflow as fix
+from src.cli import manage
+from src.core import BUILD, Context, check, hash_file
+from src.fixes.fd_range import fix, pck
+from src.fixes.powershell_shim.wine import wine_context
 
 FRAMES = {"baseline": 540, "scenario": 660, "stress": 2000, "idle": 2800}
+
+
+def prepare(work: Path, ctx: Context, game: Path, original: Path) -> None:
+    check(hash_file(original) == pck.ORIGINAL, f"Expected stock DD1 MM 0.9.22: {original}")
+    fix.verify_dependencies(game)
+    common = work / "steam/steamapps/common"
+    common.mkdir(parents=True)
+    patched = ctx.game
+    (common / "DarkestDungeon").symlink_to(patched)
+    for folder in (work / "baseline", patched):
+        folder.mkdir()
+        for name in ("tools", "addons"):
+            shutil.copytree(game / name, folder / name)
+        for name in ("steam_appid.txt", "pin", "manifest.json"):
+            shutil.copy2(game / name, folder / name)
+        shutil.copy2(original, folder / fix.NAME)
+
+    manage("install", ctx, only=["fd-range"])
+    check(
+        hash_file(patched / fix.DLL) == hash_file(BUILD / "ddfix_fd_probe.dll"), "Wrong probe DLL"
+    )
+    holder = BUILD / "TestHolder.exe"
+    check(holder.stat().st_size < 50_000, "Unexpected test process size")
+    for name in ("TestHolder.exe", "Darkest.exe"):
+        shutil.copyfile(holder, patched / name)
+    shutil.copyfile(Path(__file__).with_name("stress.gd"), work / "stress.gd")
 
 
 def find_manager(directory: Path) -> Path | None:
@@ -43,28 +72,26 @@ def verify(label: str, text: str) -> None:
     observations = [
         json.loads(line.split("] ", 1)[1])
         for line in lines
-        if line.startswith("[fix-proton-fd-range-overflow] {")
+        if line.startswith("[ddfix:fd-range] {")
     ]
     if label != "stress":
         print(label, "observations", len(observations), "status launches", launches)
-    fix.check(
+    check(
         "ERROR:" not in text and "were leaked at exit" not in text, f"{label}: Godot error or leak"
     )
     if label == "baseline":
-        fix.check(launches >= 4, "The stock control did not launch enough status helpers")
+        check(launches >= 4, "The stock control did not launch enough status helpers")
         return
-    fix.check("steam_workshop_helper.exe" not in text, f"{label}: unexpected Workshop helper")
+    check("steam_workshop_helper.exe" not in text, f"{label}: unexpected Workshop helper")
     if label == "stress":
-        fix.check("STRESS PASS 20000" in text, "Stress run did not finish")
+        check("STRESS PASS 20000" in text, "Stress run did not finish")
         counts = [
             (int(match[1]), float(match[2]))
             for line in lines
             if (match := re.fullmatch(r"sample (\d+) ([0-9.]+)", line))
         ]
-        fix.check(
-            [n for n, _ in counts] == list(range(2000, 20001, 2000)), "Missing stress samples"
-        )
-        fix.check(len({value for _, value in counts}) == 1, f"Godot object count changed: {counts}")
+        check([n for n, _ in counts] == list(range(2000, 20001, 2000)), "Missing stress samples")
+        check(len({value for _, value in counts}) == 1, f"Godot object count changed: {counts}")
         print("Godot objects", counts)
         print(next(line for line in lines if "STRESS PASS" in line))
         return
@@ -76,7 +103,7 @@ def verify(label: str, text: str) -> None:
             state = "lease"
         else:
             state = "ready"
-        fix.check(
+        check(
             event["process_scan_ok"] and event["launch_ready"] == (state == "ready"),
             f"Inconsistent status: {event}",
         )
@@ -84,9 +111,7 @@ def verify(label: str, text: str) -> None:
             transitions.append(state)
     print("transitions", transitions)
     expected = ["ready", "game", "ready", "lease", "ready"] if label == "scenario" else ["ready"]
-    fix.check(
-        transitions == expected and len(observations) >= 6, f"Unexpected {label} observations"
-    )
+    check(transitions == expected and len(observations) >= 6, f"Unexpected {label} observations")
 
 
 def monitor(manager_process, manager, log, label, env, wine, children):
@@ -100,7 +125,7 @@ def monitor(manager_process, manager, log, label, env, wine, children):
         else []
     )
     marker = (
-        b"Native session gate installed"
+        b"[ddfix:fd-range] Native session gate installed"
         if label == "stress"
         else b"Main window initialization completed"
     )
@@ -110,7 +135,7 @@ def monitor(manager_process, manager, log, label, env, wine, children):
     samples = []
     while manager_process.poll() is None:
         now = time.monotonic()
-        fix.check(now < deadline, f"{label}: timed out")
+        check(now < deadline, f"{label}: timed out")
         if initialized is None and marker in log.read_bytes():
             initialized = now
         if initialized is not None:
@@ -136,29 +161,12 @@ def monitor(manager_process, manager, log, label, env, wine, children):
 
 
 def probe(work: Path, wine: Path, label: str) -> None:
-    fix.check(
+    check(
         work.parent == Path("/tmp") and work.name.startswith("ddfix.") and not work.is_symlink(),
         "Only run in an isolated scratch test directory",
     )
     manager = work / ("baseline" if label == "baseline" else "test")
-    env = os.environ.copy()
-    for key in (
-        "DISPLAY",
-        "WAYLAND_DISPLAY",
-        "PROTON_FD_RANGE_TRACE",
-        "XDG_CONFIG_HOME",
-        "XDG_CACHE_HOME",
-        "XDG_DATA_HOME",
-        "XDG_STATE_HOME",
-    ):
-        env.pop(key, None)
-    env.update(
-        HOME=str(work / "home"),
-        WINEPREFIX=str(work / "prefix"),
-        WINEFSYNC="1",
-        WINEDLLOVERRIDES="winemenubuilder.exe=d;mscoree,mshtml=d",
-        WINEDEBUG="-all",
-    )
+    _, env = wine_context(work / "prefix", wine)
     args = [
         wine,
         manager / fix.NAME,
@@ -175,7 +183,7 @@ def probe(work: Path, wine: Path, label: str) -> None:
     if label == "stress":
         args.extend(["--verbose", "--script", f"Z:{work}/stress.gd"])
     else:
-        env.update(WINEDEBUG="-all,+process", PROTON_FD_RANGE_TRACE="1")
+        env.update(WINEDEBUG="-all,+process", DDFIX_TRACE="1")
 
     logfile = work / f"{label}.out"
     children = []
@@ -189,7 +197,7 @@ def probe(work: Path, wine: Path, label: str) -> None:
             monitor(manager_process, manager, logfile, label, env, wine, children)
             for child in children:
                 code = child.wait(timeout=5)
-                fix.check(code == 0, f"{label}: {child.args[1]} exited with {code}")
+                check(code == 0, f"{label}: {child.args[1]} exited with {code}")
             verify(label, logfile.read_text(errors="replace"))
         except Exception:
             print(logfile.read_text(errors="replace")[-3000:])

@@ -5,7 +5,7 @@ import json
 import unittest
 from contextlib import redirect_stdout
 
-from tests.integration.check import verify
+from tests.integration.fd_range.check import verify
 
 
 def events(*states: str) -> str:
@@ -17,7 +17,7 @@ def events(*states: str) -> str:
             "lease_busy": state == "lease",
             "launch_ready": state == "ready",
         }
-        lines.append("[fix-proton-fd-range-overflow] " + json.dumps(event))
+        lines.append("[ddfix:fd-range] " + json.dumps(event))
     return "\n".join(lines)
 
 
@@ -39,6 +39,14 @@ class ObservationTests(unittest.TestCase):
         verify("scenario", events("ready", "game", "game", "ready", "lease", "ready"))
         with self.assertRaisesRegex(RuntimeError, "Unexpected scenario"):
             verify("scenario", events("ready", "game", "game", "lease", "lease", "ready"))
+
+    def test_requires_consistent_fd_range_events(self):
+        ready = events(*(["ready"] * 6))
+        with self.assertRaisesRegex(RuntimeError, "Unexpected idle"):
+            verify("idle", ready.replace("[ddfix:fd-range]", "[other]"))
+        for field in ("process_scan_ok", "launch_ready"):
+            with self.subTest(field=field), self.assertRaisesRegex(RuntimeError, "Inconsistent"):
+                verify("idle", ready.replace(f'"{field}": true', f'"{field}": false', 1))
 
     def test_stress_requires_complete_and_stable_samples(self):
         log = "".join(f"sample {i} 1360.0\n" for i in range(2000, 20001, 2000))
