@@ -11,12 +11,16 @@ for script in tools/*.sh; do
 done
 if [[ $# -eq 1 ]]; then
     export PATH="$PWD/build/tools/bin:$PATH"
-    ruff check --config tools/ruff.toml src tests
-    ruff format --check --config tools/ruff.toml src tests
-    clang-format --style=file:tools/.clang-format --dry-run --Werror src/fd_probe.cpp tests/integration/test_process.c
+    ruff check --config tools/ruff.toml dd-mod-manager-fix src tests
+    ruff format --check --config tools/ruff.toml dd-mod-manager-fix src tests
+    clang-format --style=file:tools/.clang-format --dry-run --Werror \
+        src/fixes/fd_range/fd_probe.cpp src/fixes/powershell_shim/powershell.c \
+        tests/integration/fd_range/test_process.c tests/integration/powershell_shim/probe.c
 fi
 python3 -B -m unittest discover -s tests -t . -v
 bash tools/build.sh --with-tests
-exports=$(LC_ALL=C objdump -p build/fix_proton_fd_range_overflow.dll)
+exports=$(LC_ALL=C objdump -p build/ddfix_fd_probe.dll)
 grep -F 'file format pei-x86-64' <<< "$exports"
-grep -E '[[:space:]]fix_proton_fd_range_overflow_init$' <<< "$exports"
+grep -E '[[:space:]]ddfix_fd_probe_init$' <<< "$exports"
+shim=$(LC_ALL=C objdump -p build/powershell.exe)
+grep -F 'file format pei-x86-64' <<< "$shim"

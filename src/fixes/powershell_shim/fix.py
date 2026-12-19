@@ -211,7 +211,7 @@ class PowerShellShimFix(Fix):
                 state = "stock"
             elif saved and current == saved.sha256 and override == '"native"':
                 state = "installed"
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (RuntimeError, ValueError) as exc:
             problem = (("Problem", str(exc)),)
         return StatusReport(
             self.id,

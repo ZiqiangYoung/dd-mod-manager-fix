@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile the Windows extension without touching the Steam installation.
+# Cross-compile both fixes without touching the Steam installation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --with-tests ) ]]; then
@@ -8,24 +8,34 @@ if [[ $# -gt 1 || ( $# -eq 1 && $1 != --with-tests ) ]]; then
 fi
 
 version=$(<tools/.zig-version)
-zig=${ZIG:-zig}
+zig=${ZIG:-}
+if [[ -z $zig ]]; then
+    zig=$(command -v zig || printf '%s\n' "$HOME/.local/bin/zig")
+fi
 if ! command -v "$zig" >/dev/null || [[ $("$zig" version) != "$version" ]]; then
     echo "Zig $version required. Set ZIG to its executable path." >&2
     exit 1
 fi
-sha256sum -c src/third_party/godot/SHA256SUMS
+sha256sum -c third_party/godot/SHA256SUMS
 
 mkdir -p build
-export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$PWD/build/zig-cache}"
+export ZIG_GLOBAL_CACHE_DIR="$PWD/build/zig-cache"
+export ZIG_LOCAL_CACHE_DIR="$PWD/build/zig-local-cache"
 stage=$(mktemp -d build/stage.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 flags=(-target x86_64-windows-gnu -Os -Wall -Wextra -Werror -s)
+artifacts=(ddfix_fd_probe.dll powershell.exe)
 "$zig" cc "${flags[@]}" -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
-    -Isrc/third_party/godot -shared src/fd_probe.cpp -o "$stage/fix_proton_fd_range_overflow.dll" -ladvapi32
+    -Ithird_party/godot -shared src/fixes/fd_range/fd_probe.cpp -o "$stage/ddfix_fd_probe.dll" -ladvapi32
+"$zig" cc "${flags[@]}" -municode -static src/fixes/powershell_shim/powershell.c \
+    -o "$stage/powershell.exe" -ladvapi32
 
 if [[ $# -eq 1 ]]; then
-    "$zig" cc "${flags[@]}" -static tests/integration/test_process.c -o "$stage/TestHolder.exe"
-    mv "$stage/TestHolder.exe" build/
+    artifacts+=(TestHolder.exe probe.exe)
+    "$zig" cc "${flags[@]}" -static tests/integration/fd_range/test_process.c -o "$stage/TestHolder.exe"
+    "$zig" cc "${flags[@]}" -municode -static tests/integration/powershell_shim/probe.c -o "$stage/probe.exe"
 fi
-mv "$stage/fix_proton_fd_range_overflow.dll" build/
-sha256sum build/fix_proton_fd_range_overflow.dll
+for artifact in "${artifacts[@]}"; do
+    mv -T "$stage/$artifact" "build/$artifact"
+done
+sha256sum build/ddfix_fd_probe.dll build/powershell.exe

@@ -1,5 +1,6 @@
 """Install and restore the native status probe for DD1 Mod Manager 0.9.22."""
 
+import errno
 import json
 import re
 import stat
@@ -98,10 +99,15 @@ class Installation:
         game, state = ctx.game.absolute(), ctx.state.absolute()
         current = hash_file(game / NAME)
         if current is None:
-            raise RuntimeError(f"No manager found in {game}")
+            raise FileNotFoundError(errno.ENOENT, "No manager found", str(game))
         path = state / RECORD
         checksum = hash_file(path)
         saved = Record.load(path, checksum) if checksum else None
+        if saved:
+            check(
+                saved.target == str(game / NAME),
+                "Saved state belongs to a different installation",
+            )
         return cls(game, state, current, hash_file(game / DLL), saved, checksum)
 
     @property
@@ -117,11 +123,6 @@ class Installation:
         return backup_path(self.state)
 
     def check_target(self) -> None:
-        if self.saved:
-            check(
-                self.saved.target == str(self.exe),
-                "Saved state belongs to a different installation",
-            )
         check(
             self.current == pck.ORIGINAL
             or (self.saved is not None and self.current == self.saved.patched),
@@ -215,17 +216,18 @@ class FdRangeFix(Fix):
         return (ctx.game,)
 
     def status(self, ctx: Context) -> StatusReport:
-        target = Installation.inspect(ctx)
+        try:
+            target = Installation.inspect(ctx)
+            backup_verified = hash_file(target.backup) == pck.ORIGINAL
+        except (RuntimeError, ValueError) as exc:
+            return StatusReport(
+                self.id, "unknown", ctx.game.absolute() / NAME, (("Problem", str(exc)),)
+            )
         saved = target.saved
         state: Status = "unknown"
         if target.current == pck.ORIGINAL and target.old_dll is None:
             state = "stock"
-        elif (
-            saved
-            and saved.target == str(target.exe)
-            and target.current == saved.patched
-            and target.old_dll == saved.dll
-        ):
+        elif saved and target.current == saved.patched and target.old_dll == saved.dll:
             state = "installed"
         return StatusReport(
             self.id,
@@ -234,7 +236,7 @@ class FdRangeFix(Fix):
             (
                 ("Desktop SHA-256", target.current),
                 ("Probe SHA-256", target.old_dll or "missing"),
-                ("Original backup verified", str(hash_file(target.backup) == pck.ORIGINAL)),
+                ("Original backup verified", str(backup_verified)),
             ),
         )
 
