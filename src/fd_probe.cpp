@@ -142,7 +142,7 @@ void initialize(void *, GDExtensionInitializationLevel level) {
         return;
     auto name =
         lookup<GDExtensionInterfaceStringNameNewWithUtf8Chars>("string_name_new_with_utf8_chars");
-    name(&klass, "DD1NativeStatus");
+    name(&klass, "DD1MMFDProbe");
     name(&parent, "Object");
     name(&method, "read_flags");
     name(&emptyName, "");
@@ -191,8 +191,8 @@ void deinitialize(void *, GDExtensionInitializationLevel level) {
 } // namespace
 
 extern "C" __declspec(dllexport) GDExtensionBool
-dd1_status_init(GDExtensionInterfaceGetProcAddress proc, GDExtensionClassLibraryPtr library,
-                GDExtensionInitialization *init) {
+dd1_mm_fd_fix_init(GDExtensionInterfaceGetProcAddress proc, GDExtensionClassLibraryPtr library,
+                   GDExtensionInitialization *init) {
     resolve = proc;
     lib = library;
     init->minimum_initialization_level = GDEXTENSION_INITIALIZATION_SCENE;

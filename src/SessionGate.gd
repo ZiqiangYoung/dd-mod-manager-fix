@@ -8,7 +8,7 @@ var _manual_check := false
 func _init(process_factory: Callable = Callable(), clock: Callable = Callable()):
     super(Callable(self, "_status_factory"), clock)
     _standard_probe = process_factory
-    print("[DD1StatusFix] Native session gate installed, revision 1")
+    print("[dd1-mm-fd-fix] Native session gate installed")
 
 func retry_status() -> void:
     # An explicit Retry in the UI can still run a one-shot official check.
@@ -51,8 +51,8 @@ class LocalProbe extends RefCounted:
             return
         pending = false
         var bits: int = 0
-        if ClassDB.class_exists(&"DD1NativeStatus"):
-            var value: Variant = ClassDB.class_call_static(&"DD1NativeStatus", &"read_flags")
+        if ClassDB.class_exists(&"DD1MMFDProbe"):
+            var value: Variant = ClassDB.class_call_static(&"DD1MMFDProbe", &"read_flags")
             if value is int:
                 bits = value
         var ok: bool = (bits & SCAN_OK) != 0 and (bits & LOCK_KNOWN) != 0 and (bits & CLIENT_KNOWN) != 0
@@ -60,7 +60,7 @@ class LocalProbe extends RefCounted:
         var busy: bool = (bits & BUSY) != 0
         var reason := ""
         if not ok:
-            reason = "Native status could not be verified. Check DD1StatusFix and retry."
+            reason = "Native status could not be verified. Check dd1-mm-fd-fix and retry."
         elif game:
             reason = "Darkest Dungeon is running. Close the game to resume Steam operations; Mod Manager can stay open."
         elif busy:
@@ -73,7 +73,7 @@ class LocalProbe extends RefCounted:
             "steam_client_running": (bits & CLIENT_RUNNING) != 0 if (bits & CLIENT_KNOWN) != 0 else null,
             "launch_ready": ok and not game and not busy, "reason": reason
         }
-        if OS.has_environment("DD1_STATUS_TRACE"):
-            print("[DD1StatusFix] ", JSON.stringify(event))
+        if OS.has_environment("DD1_MM_FD_TRACE"):
+            print("[dd1-mm-fd-fix] ", JSON.stringify(event))
         event_received.emit(event)
         exited.emit(0)

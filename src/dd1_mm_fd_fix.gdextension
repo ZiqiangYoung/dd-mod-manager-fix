@@ -1,0 +1,7 @@
+[configuration]
+entry_symbol = "dd1_mm_fd_fix_init"
+compatibility_minimum = "4.4"
+reloadable = false
+
+[libraries]
+windows.x86_64 = "res://dd1_mm_fd_fix.dll"

@@ -1,1 +1,1 @@
-"""Offline tests for the DD1 status fix."""
+"""Offline tests for dd1-mm-fd-fix."""

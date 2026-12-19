@@ -17,7 +17,7 @@ def events(*states: str) -> str:
             "lease_busy": state == "lease",
             "launch_ready": state == "ready",
         }
-        lines.append("[DD1StatusFix] " + json.dumps(event))
+        lines.append("[dd1-mm-fd-fix] " + json.dumps(event))
     return "\n".join(lines)
 
 

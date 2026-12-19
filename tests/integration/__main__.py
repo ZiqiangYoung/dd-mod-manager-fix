@@ -7,16 +7,14 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from dd1_status_fix import config
-from dd1_status_fix.files import check, hash_file
-from dd1_status_fix.installer import manage, verify_dependencies
+from src import dd1_mm_fd_fix as fix
 
 from .check import FRAMES, probe
 
 
 def prepare(work: Path, prefix: Path, game: Path, original: Path) -> None:
-    check(hash_file(original) == config.ORIGINAL, f"Expected stock DD1 MM 0.9.22: {original}")
-    verify_dependencies(game)
+    fix.check(fix.hash_file(original) == fix.ORIGINAL, f"Expected stock DD1 MM 0.9.22: {original}")
+    fix.verify_dependencies(game)
     home = work / "home"
     home.mkdir()
     target = work / "prefix"
@@ -45,29 +43,29 @@ def prepare(work: Path, prefix: Path, game: Path, original: Path) -> None:
             shutil.copytree(game / name, folder / name)
         for name in ("steam_appid.txt", "pin", "manifest.json"):
             shutil.copy2(game / name, folder / name)
-        shutil.copy2(original, folder / config.NAME)
+        shutil.copy2(original, folder / fix.NAME)
 
-    manage("install", patched, work / "backup")
-    holder = config.ROOT / ".build/TestHolder.exe"
-    check(holder.stat().st_size < 50_000, "Unexpected test process size")
+    fix.manage("install", patched, work / "backup")
+    holder = fix.BUILD / "TestHolder.exe"
+    fix.check(holder.stat().st_size < 50_000, "Unexpected test process size")
     for name in ("TestHolder.exe", "Darkest.exe"):
         shutil.copyfile(holder, patched / name)
     shutil.copyfile(Path(__file__).with_name("stress.gd"), work / "stress.gd")
 
 
 def main() -> None:
-    apps = config.STEAM / "steamapps"
+    apps = fix.STEAM / "steamapps"
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--game-dir", type=Path, default=config.GAME)
+    parser.add_argument("--game-dir", type=Path, default=fix.GAME)
     parser.add_argument("--original", type=Path, help="Stock executable or original backup")
     parser.add_argument("--prefix", type=Path, default=apps / "compatdata/262060/pfx")
     parser.add_argument("--wine", type=Path, default=apps / "common/Proton 11.0/files/bin/wine")
     parser.add_argument("--cases", nargs="+", choices=FRAMES, default=list(FRAMES))
     args = parser.parse_args()
     wine = args.wine.absolute()
-    check(os.access(wine, os.X_OK), f"Wine executable unavailable: {wine}")
-    backup = config.backup_path(config.STATE)
-    original = args.original or (backup if backup.exists() else args.game_dir / config.NAME)
+    fix.check(os.access(wine, os.X_OK), f"Wine executable unavailable: {wine}")
+    backup = fix.backup_path(fix.STATE)
+    original = args.original or (backup if backup.exists() else args.game_dir / fix.NAME)
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="ddfix.") as tmp:
         work = Path(tmp)
         prepare(work, args.prefix, args.game_dir, original)

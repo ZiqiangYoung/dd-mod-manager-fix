@@ -21,7 +21,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Set up Zig
         run: |
-          version=$(<.zig-version)
+          version=$(<tools/.zig-version)
           archive="zig-x86_64-linux-$version.tar.xz"
           curl --fail --location --retry 3 "https://ziglang.org/download/$version/$archive" -o "$archive"
           # Published at https://ziglang.org/download/index.json (x86_64-linux).
@@ -30,6 +30,6 @@ jobs:
           echo "$RUNNER_TEMP/zig-x86_64-linux-$version" >> "$GITHUB_PATH"
       - name: Install development tools
         run: |
-          python3 -m pip install --only-binary=:all: -r requirements-dev.txt
+          python3 -m pip install --only-binary=:all: -r tools/requirements-dev.txt
       - name: Lint, test and cross-compile
-        run: bash check.sh --lint
+        run: bash tools/check.sh --lint

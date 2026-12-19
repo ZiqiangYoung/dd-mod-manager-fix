@@ -3,22 +3,21 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from dd1_status_fix import config, pack
-from dd1_status_fix.files import digest
+from src import dd1_mm_fd_fix as fix
 from tests.fixtures import BYTECODE, SECTION, START, manager
 
 
 def build_fixture(data: bytes) -> bytes:
-    with patch.object(config, "ORIGINAL", digest(data)):
-        return pack.build(data)
+    with patch.object(fix, "ORIGINAL", fix.digest(data)):
+        return fix.patch_manager(data)
 
 
 class PackTests(unittest.TestCase):
     def test_redirect_preserves_bytecode_and_other_files(self):
         original = manager()
-        before = pack.unpack(original)
+        before = fix.unpack(original)
         result = build_fixture(original)
-        after = pack.unpack(result)
+        after = fix.unpack(result)
         self.assertEqual(result, build_fixture(original))
         self.assertEqual(len(result) % 16, 0)
         self.assertEqual(
@@ -26,8 +25,8 @@ class PackTests(unittest.TestCase):
         )
         self.assertEqual(after.start, before.start)
         self.assertEqual(after.base, before.base)
-        self.assertNotIn(pack.GATE + ".remap", after.files)
-        self.assertEqual(after.files[pack.ALIAS], before.files[pack.GATE + ".remap"])
+        self.assertNotIn(fix.GATE + ".remap", after.files)
+        self.assertEqual(after.files[fix.ALIAS], before.files[fix.GATE + ".remap"])
 
         def read(name):
             entry = after.files[name]
@@ -42,16 +41,16 @@ class PackTests(unittest.TestCase):
             begin = before.base + entry.offset
             self.assertEqual(after.files[name], entry)
             self.assertEqual(read(name), original[begin : begin + entry.size])
-        self.assertEqual(read(pack.CACHE), b"res://scripts/services/DD1OriginalGate.gd")
+        self.assertEqual(read(fix.CACHE), b"res://scripts/services/DD1OriginalGate.gd")
         self.assertEqual(
-            read(pack.LIST), b"res://example.gdextension\nres://dd1_status.gdextension\n"
+            read(fix.LIST), b"res://example.gdextension\nres://dd1_mm_fd_fix.gdextension\n"
         )
-        self.assertEqual(read(pack.GATE), (config.GODOT / "SessionGate.gd").read_bytes())
-        self.assertEqual(read(pack.EXT), (config.GODOT / "status.gdextension").read_bytes())
+        self.assertEqual(read(fix.GATE), (fix.SRC / "SessionGate.gd").read_bytes())
+        self.assertEqual(read(fix.EXT), (fix.SRC / fix.EXT).read_bytes())
 
     def test_reject_unrecognized_stock_before_parsing(self):
         with self.assertRaisesRegex(ValueError, "Unsupported"):
-            pack.build(manager())
+            fix.patch_manager(manager())
 
     def test_missing_class_reference(self):
         with self.assertRaisesRegex(ValueError, "class cache"):
@@ -59,7 +58,7 @@ class PackTests(unittest.TestCase):
 
     def test_reject_malformed_container(self):
         stock = manager()
-        table = pack.unpack(stock).table
+        table = fix.unpack(stock).table
         (name_length,) = struct.unpack_from("<I", stock, table + 4)
         entry = table + 8 + name_length
         for offset in (
@@ -88,4 +87,4 @@ class PackTests(unittest.TestCase):
     def test_truncated_trailer(self):
         for data in (b"", bytes(12), manager()[:-1]):
             with self.subTest(size=len(data)), self.assertRaises(ValueError):
-                pack.unpack(data)
+                fix.unpack(data)

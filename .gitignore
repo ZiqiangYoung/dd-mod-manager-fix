@@ -1,5 +1,5 @@
+/build/
 __pycache__/
-.build/
 *.pyc
 *.exe
 *.out
@@ -8,8 +8,7 @@ __pycache__/
 *.pck
 .ruff_cache/
 .venv/
-dist/
 *.lib
 install.json
 install.lock
-.dd1status.*
+.dd1-mm-fd-fix.*

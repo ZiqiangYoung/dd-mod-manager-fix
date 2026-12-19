@@ -2,15 +2,14 @@ import io
 import json
 import stat
 import subprocess
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from dd1_status_fix import config, installer
-from dd1_status_fix.files import digest, write_atomic
+from src import dd1_mm_fd_fix as fix
+from src.dd1_mm_fd_fix import digest, write_atomic
 from tests.fixtures import manager
 
 
@@ -20,37 +19,63 @@ class InstallerTests(unittest.TestCase):
         self.game = self.root / "test game"
         self.state = self.root / "test state"
         self.record = self.state / "install.json"
-        self.exe = self.game / config.NAME
-        self.dll = self.game / config.DLL
+        self.exe = self.game / fix.NAME
+        self.dll = self.game / fix.DLL
         self.probe = self.root / "probe.dll"
         self.stock = manager()
-        (self.game / config.HELPER).parent.mkdir(parents=True)
-        (self.game / config.HELPER).write_bytes(b"helper")
-        (self.game / config.API).write_bytes(b"api")
+        (self.game / fix.HELPER).parent.mkdir(parents=True)
+        (self.game / fix.HELPER).write_bytes(b"helper")
+        (self.game / fix.API).write_bytes(b"api")
         self.exe.write_bytes(self.stock)
         self.exe.chmod(0o751)
-        self.probe.write_bytes(b"MZ\0dd1_status_init\0")
+        self.probe.write_bytes(b"MZ\0dd1_mm_fd_fix_init\0")
         self.enterContext(
             patch.multiple(
-                config,
+                fix,
                 ORIGINAL=digest(self.stock),
                 HELPER_HASH=digest(b"helper"),
                 API_HASH=digest(b"api"),
                 PROBE=self.probe,
             )
         )
-        self.backup = config.backup_path(self.state)
-        self.idle = self.enterContext(patch.object(installer, "require_idle"))
+        self.backup = fix.backup_path(self.state)
+        self.idle = self.enterContext(patch.object(fix, "require_idle"))
         self.enterContext(redirect_stdout(io.StringIO()))
 
     def manage(self, action):
-        return installer.manage(action, self.game, self.state)
+        return fix.manage(action, self.game, self.state)
 
     def test_status_does_not_create_state_or_require_build(self):
         self.probe.unlink()
         self.assertEqual(self.manage("status"), "stock")
         self.assertFalse(self.state.exists())
         self.idle.assert_not_called()
+
+    def test_only_build_missing_probe_on_install(self):
+        probe = self.probe.read_bytes()
+        self.probe.unlink()
+        with patch.object(subprocess, "run") as build:
+            build.side_effect = lambda *args, **kwargs: self.probe.write_bytes(probe)
+            self.manage("install")
+            self.manage("install")
+            self.assertEqual(self.dll.read_bytes(), probe)
+            self.probe.unlink()
+            self.manage("uninstall")
+            build.assert_called_once_with(["bash", fix.ROOT / "tools/build.sh"], check=True)
+            self.assertEqual(self.exe.read_bytes(), self.stock)
+
+    def test_failed_build_leaves_game_unchanged(self):
+        self.probe.unlink()
+        error = subprocess.CalledProcessError(1, "bash")
+        with (
+            patch.object(subprocess, "run", side_effect=error),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.manage("install")
+        self.assertFalse(self.backup.exists())
+        self.assertFalse(self.record.exists())
+        self.assertFalse(self.dll.exists())
+        self.assertEqual(self.exe.read_bytes(), self.stock)
 
     def test_install_reinstall_and_restore(self):
         self.manage("install")
@@ -60,7 +85,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.backup.read_bytes(), self.stock)
         self.assertEqual(stat.S_IMODE(self.backup.stat().st_mode), 0o600)
         self.assertEqual(self.dll.read_bytes(), self.probe.read_bytes())
-        with patch.object(installer, "write_atomic") as write:
+        with patch.object(fix, "write_atomic") as write:
             self.manage("install")
             write.assert_not_called()
         self.manage("uninstall")
@@ -74,7 +99,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.backup.read_bytes(), self.stock)
 
     def test_dependency_and_build_checks_precede_backup(self):
-        for path in (self.game / config.HELPER, self.game / config.API, self.probe):
+        for path in (self.game / fix.HELPER, self.game / fix.API, self.probe):
             with self.subTest(path=path):
                 good = path.read_bytes()
                 path.write_bytes(b"unexpected")
@@ -128,7 +153,7 @@ class InstallerTests(unittest.TestCase):
     def test_state_is_bound_to_one_installation(self):
         self.manage("install")
         record = json.loads(self.record.read_bytes())
-        record["target"] = str(self.root / "other" / config.NAME)
+        record["target"] = str(self.root / "other" / fix.NAME)
         self.record.write_text(json.dumps(record))
         self.assertEqual(self.manage("status"), "unknown")
         with self.assertRaisesRegex(RuntimeError, "different installation"):
@@ -182,7 +207,7 @@ class InstallerTests(unittest.TestCase):
 
             with (
                 self.subTest(after_replace=after_replace),
-                patch.object(installer, "write_atomic", interrupt),
+                patch.object(fix, "write_atomic", interrupt),
             ):
                 with self.assertRaisesRegex(OSError, "injected failure"):
                     self.manage("install")
@@ -195,24 +220,33 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "changed"):
             write_atomic(self.exe, b"replacement", digest(b"previous version"))
         self.assertEqual(self.exe.read_bytes(), self.stock)
-        self.assertFalse(list(self.game.glob(".dd1status.*")))
+        self.assertFalse(list(self.game.glob(".dd1-mm-fd-fix.*")))
+
+    def cli(self, *args, check=True):
+        return subprocess.run(
+            [fix.ROOT / "dd1-mm-fd-fix", *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=check,
+        )
+
+    def test_cli_help_and_version(self):
+        help_text = self.cli("--help").stdout
+        for arg in ("dd1-mm-fd-fix", "status", "install", "uninstall", "--version"):
+            self.assertIn(arg, help_text)
+        self.assertEqual(self.cli("--version").stdout.strip(), f"dd1-mm-fd-fix {fix.VERSION}")
 
     def test_cli_respects_explicit_paths_from_another_directory(self):
-        args = [
-            sys.executable,
-            "-B",
-            config.ROOT / "install.py",
-            "--game-dir",
-            self.game,
-            "--state-dir",
-            self.state,
-        ]
-        status = subprocess.run(args, cwd=self.root, capture_output=True, text=True, check=True)
+        paths = ["--game-dir", self.game, "--state-dir", self.state]
         # The separate process uses production hashes, so our fixture is unknown.
-        self.assertIn(f"unknown  {self.exe}", status.stdout)
+        status = self.cli("status", *paths).stdout
+        self.assertIn(f"unknown  {self.exe}", status)
+        self.assertEqual(self.cli(*paths).stdout, status)
         self.assertFalse(self.state.exists())
-        result = subprocess.run([*args, "install"], cwd=self.root, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Unknown manager version", result.stderr)
-        self.assertNotIn("Traceback", result.stderr)
-        self.assertEqual(self.exe.read_bytes(), self.stock)
+        for action in ("install", "uninstall"):
+            result = self.cli(action, *paths, check=False)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Unknown manager version", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(self.exe.read_bytes(), self.stock)
