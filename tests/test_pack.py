@@ -3,7 +3,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from src import dd1_mm_fd_fix as fix
+from src import fix_proton_fd_range_overflow as fix
 from tests.fixtures import BYTECODE, SECTION, START, manager
 
 
@@ -41,9 +41,10 @@ class PackTests(unittest.TestCase):
             begin = before.base + entry.offset
             self.assertEqual(after.files[name], entry)
             self.assertEqual(read(name), original[begin : begin + entry.size])
-        self.assertEqual(read(fix.CACHE), b"res://scripts/services/DD1OriginalGate.gd")
+        self.assertEqual(read(fix.CACHE), b"res://scripts/services/OriginalSteamSessionGate.gd")
         self.assertEqual(
-            read(fix.LIST), b"res://example.gdextension\nres://dd1_mm_fd_fix.gdextension\n"
+            read(fix.LIST),
+            b"res://example.gdextension\nres://fix_proton_fd_range_overflow.gdextension\n",
         )
         self.assertEqual(read(fix.GATE), (fix.SRC / "SessionGate.gd").read_bytes())
         self.assertEqual(read(fix.EXT), (fix.SRC / fix.EXT).read_bytes())

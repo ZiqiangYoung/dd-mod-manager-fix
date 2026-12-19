@@ -21,11 +21,11 @@ stage=$(mktemp -d build/stage.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 flags=(-target x86_64-windows-gnu -Os -Wall -Wextra -Werror -s)
 "$zig" cc "${flags[@]}" -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
-    -Isrc/third_party/godot -shared src/fd_probe.cpp -o "$stage/dd1_mm_fd_fix.dll" -ladvapi32
+    -Isrc/third_party/godot -shared src/fd_probe.cpp -o "$stage/fix_proton_fd_range_overflow.dll" -ladvapi32
 
 if [[ $# -eq 1 ]]; then
     "$zig" cc "${flags[@]}" -static tests/integration/test_process.c -o "$stage/TestHolder.exe"
     mv "$stage/TestHolder.exe" build/
 fi
-mv "$stage/dd1_mm_fd_fix.dll" build/
-sha256sum build/dd1_mm_fd_fix.dll
+mv "$stage/fix_proton_fd_range_overflow.dll" build/
+sha256sum build/fix_proton_fd_range_overflow.dll

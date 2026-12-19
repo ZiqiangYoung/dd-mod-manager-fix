@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from src import dd1_mm_fd_fix as fix
+from src import fix_proton_fd_range_overflow as fix
 
 from .check import FRAMES, probe
 

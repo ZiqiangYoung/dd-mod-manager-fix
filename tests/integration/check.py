@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from src import dd1_mm_fd_fix as fix
+from src import fix_proton_fd_range_overflow as fix
 
 FRAMES = {"baseline": 540, "scenario": 660, "stress": 2000, "idle": 2800}
 
@@ -41,7 +41,9 @@ def verify(label: str, text: str) -> None:
         for line in lines
     )
     observations = [
-        json.loads(line.split("] ", 1)[1]) for line in lines if line.startswith("[dd1-mm-fd-fix] {")
+        json.loads(line.split("] ", 1)[1])
+        for line in lines
+        if line.startswith("[fix-proton-fd-range-overflow] {")
     ]
     if label != "stress":
         print(label, "observations", len(observations), "status launches", launches)
@@ -143,7 +145,7 @@ def probe(work: Path, wine: Path, label: str) -> None:
     for key in (
         "DISPLAY",
         "WAYLAND_DISPLAY",
-        "DD1_MM_FD_TRACE",
+        "PROTON_FD_RANGE_TRACE",
         "XDG_CONFIG_HOME",
         "XDG_CACHE_HOME",
         "XDG_DATA_HOME",
@@ -173,7 +175,7 @@ def probe(work: Path, wine: Path, label: str) -> None:
     if label == "stress":
         args.extend(["--verbose", "--script", f"Z:{work}/stress.gd"])
     else:
-        env.update(WINEDEBUG="-all,+process", DD1_MM_FD_TRACE="1")
+        env.update(WINEDEBUG="-all,+process", PROTON_FD_RANGE_TRACE="1")
 
     logfile = work / f"{label}.out"
     children = []

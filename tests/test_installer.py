@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import stat
 import subprocess
 import tempfile
@@ -8,8 +9,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from src import dd1_mm_fd_fix as fix
-from src.dd1_mm_fd_fix import digest, write_atomic
+from src import fix_proton_fd_range_overflow as fix
+from src.fix_proton_fd_range_overflow import digest, write_atomic
 from tests.fixtures import manager
 
 
@@ -28,7 +29,7 @@ class InstallerTests(unittest.TestCase):
         (self.game / fix.API).write_bytes(b"api")
         self.exe.write_bytes(self.stock)
         self.exe.chmod(0o751)
-        self.probe.write_bytes(b"MZ\0dd1_mm_fd_fix_init\0")
+        self.probe.write_bytes(b"MZ\0fix_proton_fd_range_overflow_init\0")
         self.enterContext(
             patch.multiple(
                 fix,
@@ -220,12 +221,13 @@ class InstallerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "changed"):
             write_atomic(self.exe, b"replacement", digest(b"previous version"))
         self.assertEqual(self.exe.read_bytes(), self.stock)
-        self.assertFalse(list(self.game.glob(".dd1-mm-fd-fix.*")))
+        self.assertFalse(list(self.game.glob(".fix-proton-fd-range-overflow.*")))
 
     def cli(self, *args, check=True):
         return subprocess.run(
-            [fix.ROOT / "dd1-mm-fd-fix", *args],
+            [fix.ROOT / "fix-proton-fd-range-overflow", *args],
             cwd=self.root,
+            env={**os.environ, "HOME": str(self.root), "COLUMNS": "200"},
             capture_output=True,
             text=True,
             check=check,
@@ -233,9 +235,12 @@ class InstallerTests(unittest.TestCase):
 
     def test_cli_help_and_version(self):
         help_text = self.cli("--help").stdout
-        for arg in ("dd1-mm-fd-fix", "status", "install", "uninstall", "--version"):
+        self.assertIn(str(self.root / ".local/share/dd-mod-manager-fix"), help_text)
+        for arg in ("fix-proton-fd-range-overflow", "status", "install", "uninstall", "--version"):
             self.assertIn(arg, help_text)
-        self.assertEqual(self.cli("--version").stdout.strip(), f"dd1-mm-fd-fix {fix.VERSION}")
+        self.assertEqual(
+            self.cli("--version").stdout.strip(), f"fix-proton-fd-range-overflow {fix.VERSION}"
+        )
 
     def test_cli_respects_explicit_paths_from_another_directory(self):
         paths = ["--game-dir", self.game, "--state-dir", self.state]

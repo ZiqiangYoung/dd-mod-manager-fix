@@ -17,6 +17,6 @@ if [[ $# -eq 1 ]]; then
 fi
 python3 -B -m unittest discover -s tests -t . -v
 bash tools/build.sh --with-tests
-exports=$(LC_ALL=C objdump -p build/dd1_mm_fd_fix.dll)
+exports=$(LC_ALL=C objdump -p build/fix_proton_fd_range_overflow.dll)
 grep -F 'file format pei-x86-64' <<< "$exports"
-grep -E '[[:space:]]dd1_mm_fd_fix_init$' <<< "$exports"
+grep -E '[[:space:]]fix_proton_fd_range_overflow_init$' <<< "$exports"

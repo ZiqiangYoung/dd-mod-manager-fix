@@ -9,12 +9,12 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src import dd1_mm_fd_fix as fix
+from src import fix_proton_fd_range_overflow as fix
 
 
 def run(original: Path, game: Path = fix.GAME) -> None:
     fix.check(fix.hash_file(original) == fix.ORIGINAL, f"Expected stock DD1 MM 0.9.22: {original}")
-    with tempfile.TemporaryDirectory(prefix="dd1-smoke.") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ddfix-smoke.") as tmp:
         folder = Path(tmp) / "game"
         state = Path(tmp) / "backup"
         (folder / fix.HELPER).parent.mkdir(parents=True)

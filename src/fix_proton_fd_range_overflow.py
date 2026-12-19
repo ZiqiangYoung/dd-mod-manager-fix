@@ -17,15 +17,17 @@ from pathlib import Path
 from typing import NamedTuple
 
 VERSION = "0.1.0"
+COMMAND = "fix-proton-fd-range-overflow"
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent
 BUILD = ROOT / "build"
-STEAM = Path.home() / ".local/share/Steam"
+SHARE = Path.home() / ".local/share"
+STEAM = SHARE / "Steam"
 GAME = STEAM / "steamapps/common/DarkestDungeon"
-STATE = Path.home() / ".local/share/dd1-mod-manager-fd-range-fix"
+STATE = SHARE / "dd-mod-manager-fix"
 
 NAME = "DD1 Mod Manager Desktop.exe"
-DLL = "dd1_mm_fd_fix.dll"
+DLL = "fix_proton_fd_range_overflow.dll"
 PROBE = BUILD / DLL
 HELPER = Path("tools/mod_manager/addons/steam_workshop/bin/steam_workshop_helper.exe")
 API = HELPER.with_name("steam_api64.dll")
@@ -35,10 +37,10 @@ HELPER_HASH = "ecfcda6a2b196fcbdc9200196f95f95bf9068da638aa0829fb42c8abc65ac311"
 API_HASH = "46688ecd8849a86bf8b807c5de1adbb8b8dddaa48583d68b3518b72c77c15bd0"
 
 GATE = "scripts/services/SteamSessionGate.gd"
-ALIAS = "scripts/services/DD1OriginalGate.gd.remap"
+ALIAS = "scripts/services/OriginalSteamSessionGate.gd.remap"
 CACHE = ".godot/global_script_class_cache.cfg"
 LIST = ".godot/extension_list.cfg"
-EXT = "dd1_mm_fd_fix.gdextension"
+EXT = "fix_proton_fd_range_overflow.gdextension"
 
 HEADER = struct.Struct("<4s5IQQ")
 ENTRY = struct.Struct("<QQ16sI")
@@ -92,7 +94,7 @@ def _sync_directory(directory: Path) -> None:
 
 def write_atomic(path: Path, data: bytes, expected: str | None = None, mode: int = 0o600) -> None:
     """Stage beside the target. A missing expected digest requires an absent target."""
-    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".dd1-mm-fd-fix.")
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{COMMAND}.")
     staged = Path(temporary)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -241,7 +243,7 @@ def patch_manager(original: bytes) -> bytes:
 
 @dataclass(frozen=True)
 class Record:
-    """The existing install.json format, also used for interrupted installs."""
+    """Recovery data saved before modifying the manager and probe."""
 
     target: str
     original: str
@@ -379,7 +381,7 @@ class Installation:
             check(is_regular(PROBE), f"Missing build output: {PROBE}")
         probe = PROBE.read_bytes()
         check(
-            probe.startswith(b"MZ") and b"dd1_mm_fd_fix_init" in probe,
+            probe.startswith(b"MZ") and b"fix_proton_fd_range_overflow_init" in probe,
             "Invalid probe. Rebuild using bash tools/build.sh",
         )
         probe_hash = digest(probe)
@@ -453,7 +455,7 @@ def manage(action: str, game: Path = GAME, state: Path = STATE) -> str | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        prog="dd1-mm-fd-fix",
+        prog=COMMAND,
         description=__doc__,
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
