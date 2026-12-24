@@ -189,6 +189,9 @@ def invocations(work: Path, loader: Path, env: dict[str, str], binary: Path) -> 
     launch("directory-dll", strip=True)
     profile.write_text(steam.replace("Steam", "Local"))
     launch("local-without-dll")
+    # Remove the synthetic activation before testing standalone shim removal.
+    active.unlink()
+    dll.rmdir()
     logs = list(
         (work / "prefix/drive_c/users").glob(
             "*/AppData/Local/dd-mod-manager-fix/powershell-shim.log"

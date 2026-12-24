@@ -5,8 +5,9 @@ from collections.abc import Sequence
 from ..core import Fix
 from .fd_range import FdRangeFix
 from .powershell_shim import PowerShellShimFix
+from .workshop_ready import WorkshopReadyFix
 
-FIXES: tuple[Fix, ...] = (FdRangeFix(), PowerShellShimFix())
+FIXES: tuple[Fix, ...] = (FdRangeFix(), PowerShellShimFix(), WorkshopReadyFix())
 FIX_BY_ID: dict[str, Fix] = {fix.id: fix for fix in FIXES}
 
 

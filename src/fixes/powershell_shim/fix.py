@@ -233,9 +233,21 @@ class PowerShellShimFix(Fix):
             current is None or (saved is not None and current == saved.sha256),
             "Unknown powershell.exe. Will not overwrite or remove it.",
         )
-        require_idle()
         if action == "install":
+            require_idle()
             return installation.prepare_install(current, ctx.wine)
         if action == "uninstall":
-            return installation.prepare_uninstall(current, ctx.wine)
+            from ..workshop_ready.fix import WorkshopReadyFix, check_shim_removal
+
+            if WorkshopReadyFix.id not in ctx.batch:
+                check_shim_removal(installation.prefix, ctx.state)
+            require_idle()
+            remove = installation.prepare_uninstall(current, ctx.wine)
+
+            def uninstall() -> str:
+                # Batch preflights run before the dependent fix has been removed.
+                check_shim_removal(installation.prefix, ctx.state)
+                return remove()
+
+            return uninstall
         raise ValueError(f"Unknown action: {action}")

@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 from src.core import digest
 from src.fixes.fd_range import fix, pck
+from src.fixes.workshop_ready import builds
+from src.fixes.workshop_ready import fix as workshop
 
 SECTION = 0x80 + 24
 START = 0x200
@@ -91,3 +93,21 @@ def snapshot(root: Path) -> dict:
             data = path.read_bytes()
         result[path] = (info.st_ino, info.st_mode, info.st_mtime_ns, data)
     return result
+
+
+@contextmanager
+def synthetic_workshop(game: Path, runtime: Path):
+    """Use a test-only pair of Win64 files and a marked runtime artifact."""
+    (game / builds.EXE).parent.mkdir(parents=True)
+    (game / builds.EXE).write_bytes(b"synthetic game")
+    (game / builds.SDL).write_bytes(b"synthetic SDL")
+    runtime.write_bytes(
+        b"MZ\0SDL_DYNAPI_entry\0" + "DDFIX_WORKSHOP_READY_MOD_PROFILE".encode("utf-16-le")
+    )
+    pair = digest(b"synthetic game"), digest(b"synthetic SDL")
+    with (
+        patch.object(builds, "SUPPORTED", {pair: "27064903"}),
+        patch.object(workshop, "RUNTIME", runtime),
+        patch.object(workshop, "require_idle"),
+    ):
+        yield

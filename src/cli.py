@@ -4,6 +4,7 @@ import argparse
 import subprocess
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
@@ -53,7 +54,10 @@ def manage(
 
     forbidden = {parent for fix in fixes for parent in fix.forbidden_state_parents(ctx)}
     with state_lock(ctx.state, forbidden):
+        ctx = replace(ctx, batch=frozenset(fix.id for fix in fixes))
         changes: list[tuple[Fix, Change]] = [(fix, fix.preflight(ctx, action)) for fix in fixes]
+        if action == "uninstall":
+            changes.reverse()
         for fix, apply in changes:
             print(f"[{fix.id}] {apply()}")
     return 0

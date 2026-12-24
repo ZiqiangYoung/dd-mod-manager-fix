@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 COMMAND = "dd-mod-manager-fix"
 APP_ID = "262060"
 
@@ -136,6 +136,8 @@ class Context:
     prefix: Path
     state: Path
     wine: Path | None = None
+    # Fix IDs selected for a CLI change under one state lock.
+    batch: frozenset[str] = frozenset()
 
 
 Action = Literal["install", "uninstall"]
