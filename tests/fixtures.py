@@ -6,8 +6,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from src.core import digest
+from src.core import Context, digest
 from src.fixes.fd_range import fix, pck
+from src.fixes.powershell_shim import fix as shim
 from src.fixes.workshop_ready import builds
 from src.fixes.workshop_ready import fix as workshop
 
@@ -111,3 +112,16 @@ def synthetic_workshop(game: Path, runtime: Path):
         patch.object(workshop, "require_idle"),
     ):
         yield
+
+
+def recorded_shim(ctx: Context, data: bytes) -> None:
+    """Model an installed shim and its persisted Wine override without starting Wine."""
+    target = ctx.prefix / shim.TARGET
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    ctx.state.mkdir(exist_ok=True)
+    record = shim.Record(str(target), str(ctx.prefix), digest(data), None)
+    (ctx.state / shim.RECORD).write_bytes(record.encode())
+    (ctx.prefix / "user.reg").write_text(
+        r"[Software\\Wine\\DllOverrides]" + '\n"powershell.exe"="native"\n'
+    )

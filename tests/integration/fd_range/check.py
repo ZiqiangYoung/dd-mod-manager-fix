@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 from src.cli import manage
 from src.core import BUILD, Context, check, hash_file
@@ -13,6 +14,43 @@ from src.fixes.fd_range import fix, pck
 from src.fixes.powershell_shim.wine import wine_context
 
 FRAMES = {"baseline": 540, "scenario": 660, "stress": 2000, "idle": 2800}
+
+
+def prepare_offline(work: Path, ctx: Context, original: Path) -> None:
+    """Use the verified stock manager backup without copying any live game tools."""
+    print("fd-range: stock manager with offline helper, Steam and Godot fixtures")
+    game = work / "dependencies"
+    extension = BUILD / "TestExtension.dll"
+    helper = BUILD / "TestHolder.exe"
+    for name in (
+        "addons/conflict_analyzer/bin/dd1_conflict_gdextension.dll",
+        "tools/mod_manager/addons/dson_converter/bin/dson_converter_gdextension.dll",
+        "tools/mod_manager/addons/archive_extractor/bin/archive_extractor_gdextension.dll",
+        "tools/mod_manager/addons/steam_cloud_register/bin/steam_cloud_register_gdextension.dll",
+        fix.API,
+    ):
+        target = game / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(extension, target)
+    shutil.copyfile(helper, game / fix.HELPER)
+    (game / "steam_appid.txt").write_text("262060")
+    (game / "pin").touch()
+    component = {
+        "id": "workshop_cli",
+        "relative_path": str(fix.HELPER),
+        "required_files": [str(fix.API)],
+        "version": "0.9.22",
+        "sha256": hash_file(helper),
+    }
+    manifest = {
+        "schema": 1,
+        "platform": "windows",
+        "arch": "x86_64",
+        "components": {"cli": [component]},
+    }
+    (game / "manifest.json").write_text(json.dumps(manifest))
+    with patch.multiple(fix, HELPER_HASH=hash_file(helper), API_HASH=hash_file(extension)):
+        prepare(work, ctx, game, original)
 
 
 def prepare(work: Path, ctx: Context, game: Path, original: Path) -> None:

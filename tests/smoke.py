@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the real manager and probe in a temporary copy, never in the game."""
+"""Exercise built fixes against disposable installations."""
 
 import argparse
 import shutil
@@ -7,11 +7,16 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.cli import manage
+from src.cli import main, manage
 from src.core import GAME, STATE, Context, check, hash_file
 from src.fixes.fd_range import FdRangeFix, fix, pck
+from src.fixes.powershell_shim import fix as shim
+from src.fixes.workshop_ready import WorkshopReadyFix, builds
+from src.fixes.workshop_ready import fix as workshop
+from tests.fixtures import proton_prefix, recorded_shim, snapshot
 
 
 def run(original: Path, game: Path = GAME) -> None:
@@ -54,12 +59,66 @@ def run(original: Path, game: Path = GAME) -> None:
         print("PASS install, idempotence, restore, reinstall and foreign build checks")
 
 
+def run_workshop() -> None:
+    with tempfile.TemporaryDirectory(prefix="ddfix-smoke.") as tmp:
+        root = Path(tmp)
+        ctx = Context(root / "game", root / "prefix", root / "state")
+        proton_prefix(ctx.prefix)
+        recorded_shim(ctx, shim.SHIM.read_bytes())
+        (ctx.game / builds.EXE).parent.mkdir(parents=True)
+        (ctx.game / builds.EXE).write_bytes(b"game")
+        (ctx.game / builds.SDL).write_bytes(b"SDL")
+        files = builds.GameFiles.inspect(ctx.game)
+        before = snapshot(ctx.game)
+        gate = WorkshopReadyFix()
+        args = [
+            "--only",
+            gate.id,
+            "--game-dir",
+            str(ctx.game),
+            "--prefix",
+            str(ctx.prefix),
+            "--state-dir",
+            str(ctx.state),
+        ]
+        with patch.dict(builds.SUPPORTED, {(files.exe, files.sdl): "27064903"}):
+            for action, expected in (
+                ("status", "stock"),
+                ("install", "installed"),
+                ("install", "installed"),
+                ("status", "installed"),
+                ("uninstall", "stock"),
+                ("status", "stock"),
+            ):
+                check(main([action, *args]) == 0, f"CLI failed: {action}")
+                check(gate.status(ctx).state == expected, f"Expected {expected} after {action}")
+                if expected == "installed":
+                    check(
+                        hash_file(ctx.prefix / workshop.DLL) == hash_file(workshop.RUNTIME),
+                        "Installed DLL differs from build",
+                    )
+        check(snapshot(ctx.game) == before, "Game files changed")
+        check(
+            not (ctx.prefix / workshop.ROOT).exists()
+            and not (ctx.state / workshop.RECORD).exists(),
+            "Leftover workshop files",
+        )
+        print("PASS workshop-ready CLI lifecycle and built artifacts")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "original", nargs="?", type=Path, help="Stock executable or original backup"
     )
     parser.add_argument("--game-dir", type=Path, default=GAME)
+    parser.add_argument("--only", choices=("fd-range", "workshop-ready"))
     args = parser.parse_args()
-    backup = fix.backup_path(STATE)
-    run(args.original or (backup if backup.exists() else args.game_dir / fix.NAME), args.game_dir)
+    if args.only != "fd-range":
+        run_workshop()
+    if args.only != "workshop-ready":
+        backup = fix.backup_path(STATE)
+        run(
+            args.original or (backup if backup.exists() else args.game_dir / fix.NAME),
+            args.game_dir,
+        )

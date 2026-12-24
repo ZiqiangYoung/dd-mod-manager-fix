@@ -5,19 +5,15 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-static unsigned quits;
-static int __cdecl capture(void *event) {
-    assert(*(uint32_t *)event == 0x100);
-    ++quits;
-    return 1;
-}
+static FILE *report;
 
 void wr_log(const char *format, ...) {
     va_list args;
     va_start(args, format);
-    vprintf(format, args);
+    vfprintf(report, format, args);
     va_end(args);
-    puts("");
+    fputc('\n', report);
+    fflush(report);
 }
 
 static BYTE app[PROFILE_PENDING + 1], manager[STEAM_READY + 1], package[PACKAGE_SOURCE + 64];
@@ -72,9 +68,7 @@ static Transition fixture(void) {
     assert(!memcmp(image + TRANSITION, "\x89\xd0\xc3", 3));
     assert(region(site, 5, PAGE_EXECUTE_READ, image));
     assert(!image[SKIP_FE_FLOW]);
-    push_event = capture;
     assert(!launch_matches(L"C:/wrong.json"));
-    assert(SetEnvironmentVariableW(WR_ENV_PROFILE, L"C:/test profile.json"));
     assert(load_profile() && !strcmp(expected, "C:/test profile.json"));
     assert(required.count == 1 && !strcmp(required.names[0], "123"));
     BYTE *ptr = manager;
@@ -99,27 +93,110 @@ static void start(Transition call, bool valid) {
         assert(runtime.phase == WAITING_WORKSHOP);
 }
 
-int main(void) {
-    Transition call = fixture();
-    start(call, false);
-    start(call, true);
+static void publish(const char *source) {
     BYTE **bounds[] = {entries, entries + 1};
     memcpy(manager + PACKAGES_BEGIN, bounds, sizeof(bounds));
     strcpy((char *)package + PACKAGE_NAME, "123");
-    strcpy((char *)package + PACKAGE_SOURCE, "Local");
+    strcpy((char *)package + PACKAGE_SOURCE, source);
     __atomic_store_n(manager + STEAM_READY, 1, __ATOMIC_RELEASE);
-    assert(!call(app, 9) && quits == 1 && !image[SKIP_FE_FLOW] && !app[PROFILE_PENDING]);
-    strcpy((char *)package + PACKAGE_SOURCE, "Steam");
-    assert(!call(app, 9) && quits == 1 && runtime.reason == MISSING_MOD);
+}
+
+/* A forwarded load always has a visible side effect, including on a late retry. */
+static bool frame(Transition call) {
+    int result = call(app, 99);
+    if (!result)
+        return false;
+    assert(result == 99);
+    FILE *save = fopen("saves/slot.bin", "r+b");
+    assert(save && fseek(save, 0, SEEK_END) == 0);
+    assert(fputc('!', save) == '!' && fclose(save) == 0);
+    return true;
+}
+
+static void environment(const wchar_t *name, const wchar_t *value) {
+    wchar_t buffer[256];
+    DWORD size = GetEnvironmentVariableW(name, buffer, 256);
+    if (value)
+        assert(size == wcslen(value) && !wcscmp(buffer, value));
+    else
+        assert(!size && GetLastError() == ERROR_ENVVAR_NOT_FOUND);
+}
+
+typedef int(__cdecl *Init)(uint32_t);
+typedef void(__cdecl *Quit)(void);
+
+static void exercise(HMODULE sdl, const char *scenario) {
+    PushEvent poll = (PushEvent)(void *)GetProcAddress(sdl, "SDL_PollEvent");
+    push_event = (PushEvent)(void *)GetProcAddress(sdl, "SDL_PushEvent");
+    assert(push_event && poll);
+    union {
+        uint64_t align;
+        uint32_t type;
+        BYTE data[56];
+    } event;
+    Transition call = fixture();
+    start(call, false);
     start(call, true);
-    runtime.start = GetTickCount64() - WR_TIMEOUT_MS;
-    assert(!call(app, 9) && quits == 2 && runtime.reason == TIMEOUT);
-    start(call, true);
-    memcpy(manager + PACKAGES_BEGIN, bounds, sizeof(bounds));
-    __atomic_store_n(manager + STEAM_READY, 1, __ATOMIC_RELEASE);
-    assert(call(app, 99) == 99 && runtime.phase == RELEASED);
-    manager[STEAM_READY] = 0;
-    assert(call(app, 100) == 100 && quits == 2);
-    puts("synthetic adapter: occupied site, relay, profile mismatch, hold, abort, release OK");
-    return 0;
+    for (int i = 0; i < 8; ++i) {
+        Sleep(16);
+        assert(!frame(call) && runtime.phase == WAITING_WORKSHOP && !poll(&event));
+    }
+    wr_log("21 -> 1 held for 8 frames");
+    if (!strcmp(scenario, "delayed")) {
+        publish("Steam");
+        assert(frame(call) && runtime.phase == RELEASED);
+        manager[STEAM_READY] = 0;
+        assert(call(app, 100) == 100 && !poll(&event));
+        return;
+    }
+    if (!strcmp(scenario, "missing")) {
+        publish("Local");
+        assert(!frame(call) && runtime.reason == MISSING_MOD);
+    } else {
+        assert(!strcmp(scenario, "timeout"));
+        while (runtime.phase == WAITING_WORKSHOP) {
+            Sleep(16);
+            assert(!frame(call));
+        }
+        assert(runtime.reason == TIMEOUT && GetTickCount64() - runtime.start >= WR_TIMEOUT_MS);
+    }
+    assert(runtime.phase == ABORTING && !image[SKIP_FE_FLOW] && !app[PROFILE_PENDING]);
+    publish("Steam");
+    for (int i = 0; i < 8; ++i)
+        assert(!frame(call) && runtime.phase == ABORTING);
+    assert(poll(&event) == 1 && event.type == 0x100 && !poll(&event));
+    wr_log("permanent ABORTING, SDL_QUIT received");
+}
+
+int main(int argc, char **argv) {
+    report = fopen("result.log", "w");
+    assert(report && argc == 7);
+    assert(!strcmp(argv[1], "-profile") && !strcmp(argv[2], "steam_profile_1"));
+    assert(!strcmp(argv[3], "-mod_profile") && !strcmp(argv[4], "C:/test profile.json"));
+    assert(!strcmp(argv[5], "-case"));
+    const char *scenario = argv[6];
+    bool conflict = !strcmp(scenario, "conflict");
+    bool guarded = !conflict && strcmp(scenario, "missing-dll");
+    environment(WR_ENV_API, guarded ? WR_DLL : conflict ? L"C:\\External\\foreign.dll" : NULL);
+    environment(WR_ENV_PROFILE, guarded ? L"C:/test profile.json" : NULL);
+    environment(WR_ENV_VERSION, guarded ? WR_VERSION : NULL);
+    environment(WR_ENV_INTENT, guarded ? WR_AUTOLOAD : NULL);
+    assert(!GetModuleHandleW(WR_DLL));
+    if (guarded) {
+        HMODULE sdl = LoadLibraryW(L"SDL2.dll");
+        assert(sdl);
+        Init init = (Init)(void *)GetProcAddress(sdl, "SDL_Init");
+        Quit quit = (Quit)(void *)GetProcAddress(sdl, "SDL_Quit");
+        assert(init && quit && !init(0x4000));
+        HMODULE dll = GetModuleHandleW(L"ddfix_workshop_ready.dll");
+        wchar_t path[MAX_PATH];
+        assert(dll && GetModuleFileNameW(dll, path, MAX_PATH) == wcslen(WR_DLL));
+        assert(!_wcsicmp(path, WR_DLL));
+        /* The installed DLL rejects this synthetic PE. Exercise the identical
+         * adapter on fixture memory with the real SDL queue in this child. */
+        exercise(sdl, scenario);
+        quit();
+    }
+    wr_log("PASS %s", scenario);
+    return fclose(report);
 }

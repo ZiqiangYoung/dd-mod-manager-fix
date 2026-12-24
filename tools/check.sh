@@ -9,7 +9,6 @@ fi
 for script in tools/*.sh; do
     bash -n "$script"
 done
-bash -n tests/integration/workshop_ready/run.sh
 if [[ $# -eq 1 ]]; then
     export PATH="$PWD/build/tools/bin:$PATH"
     ruff check --config tools/ruff.toml dd-mod-manager-fix src tests
@@ -17,7 +16,7 @@ if [[ $# -eq 1 ]]; then
     clang-format --style=file:tools/.clang-format --dry-run --Werror \
         src/fixes/fd_range/fd_probe.cpp src/fixes/powershell_shim/*.[ch] \
         src/fixes/workshop_ready/*.[ch] tests/integration/workshop_ready/*.c \
-        tests/integration/fd_range/test_process.c tests/integration/powershell_shim/*.c
+        tests/integration/fd_range/{test_process.c,fixture.cpp} tests/integration/powershell_shim/*.c
 fi
 python3 -B -m unittest discover -s tests -t . -v
 bash tools/build.sh --with-tests

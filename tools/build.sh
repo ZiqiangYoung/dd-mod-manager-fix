@@ -36,7 +36,7 @@ tests=tests/integration/workshop_ready
     -o "$stage/powershell.exe" -ladvapi32 -lshell32
 
 if [[ $# -eq 1 ]]; then
-    artifacts+=(TestHolder.exe probe.exe TestGame.exe TestAdapter.exe workshop-core launch-policy)
+    artifacts+=(TestExtension.dll TestHolder.exe probe.exe TestGame.exe TestAdapter.exe workshop-core launch-policy)
     "$zig" cc "${flags[@]}" -static -I"$wr" "$tests/test_game.c" -o "$stage/TestGame.exe"
     "$zig" cc "${flags[@]}" -UNDEBUG -static -I"$wr" "$tests/adapter.c" \
         "$wr"/{profile,runtime}.c -o "$stage/TestAdapter.exe" -lbcrypt -lshell32
@@ -44,6 +44,8 @@ if [[ $# -eq 1 ]]; then
         "$wr"/{profile,runtime}.c -o "$stage/workshop-core"
     "$zig" cc -O1 -UNDEBUG -Wall -Wextra -Werror -I"$ps" tests/integration/powershell_shim/policy.c \
         "$wr/profile.c" -o "$stage/launch-policy"
+    "$zig" cc "${flags[@]}" -std=c++17 -fno-exceptions -fno-rtti -shared -Ithird_party/godot \
+        tests/integration/fd_range/fixture.cpp -o "$stage/TestExtension.dll"
     "$zig" cc "${flags[@]}" -static tests/integration/fd_range/test_process.c -o "$stage/TestHolder.exe"
     "$zig" cc "${flags[@]}" -municode -static tests/integration/powershell_shim/probe.c -o "$stage/probe.exe"
 fi
