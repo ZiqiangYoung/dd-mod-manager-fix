@@ -9,16 +9,22 @@ fi
 for script in tools/*.sh; do
     bash -n "$script"
 done
+bash -n tests/integration/workshop_ready/run.sh
 if [[ $# -eq 1 ]]; then
     export PATH="$PWD/build/tools/bin:$PATH"
     ruff check --config tools/ruff.toml dd-mod-manager-fix src tests
     ruff format --check --config tools/ruff.toml dd-mod-manager-fix src tests
     clang-format --style=file:tools/.clang-format --dry-run --Werror \
         src/fixes/fd_range/fd_probe.cpp src/fixes/powershell_shim/powershell.c \
+        src/fixes/workshop_ready/*.[ch] tests/integration/workshop_ready/*.c \
         tests/integration/fd_range/test_process.c tests/integration/powershell_shim/probe.c
 fi
 python3 -B -m unittest discover -s tests -t . -v
 bash tools/build.sh --with-tests
+build/workshop-core
+workshop=$(LC_ALL=C objdump -p build/ddfix_workshop_ready.dll)
+grep -F 'file format pei-x86-64' <<< "$workshop"
+grep -E '[[:space:]]SDL_DYNAPI_entry$' <<< "$workshop"
 exports=$(LC_ALL=C objdump -p build/ddfix_fd_probe.dll)
 grep -F 'file format pei-x86-64' <<< "$exports"
 grep -E '[[:space:]]ddfix_fd_probe_init$' <<< "$exports"

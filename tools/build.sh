@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile both fixes without touching the Steam installation.
+# Cross-compile the fixes without touching the Steam installation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --with-tests ) ]]; then
@@ -24,18 +24,27 @@ export ZIG_LOCAL_CACHE_DIR="$PWD/build/zig-local-cache"
 stage=$(mktemp -d build/stage.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 flags=(-target x86_64-windows-gnu -Os -Wall -Wextra -Werror -s)
-artifacts=(ddfix_fd_probe.dll powershell.exe)
+artifacts=(ddfix_fd_probe.dll powershell.exe ddfix_workshop_ready.dll)
+wr=src/fixes/workshop_ready
+tests=tests/integration/workshop_ready
+"$zig" cc "${flags[@]}" -std=c11 -shared "$wr"/{bootstrap,game,profile,runtime}.c \
+    -o "$stage/ddfix_workshop_ready.dll" -lbcrypt -lshell32
 "$zig" cc "${flags[@]}" -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
     -Ithird_party/godot -shared src/fixes/fd_range/fd_probe.cpp -o "$stage/ddfix_fd_probe.dll" -ladvapi32
 "$zig" cc "${flags[@]}" -municode -static src/fixes/powershell_shim/powershell.c \
     -o "$stage/powershell.exe" -ladvapi32
 
 if [[ $# -eq 1 ]]; then
-    artifacts+=(TestHolder.exe probe.exe)
+    artifacts+=(TestHolder.exe probe.exe TestGame.exe TestAdapter.exe workshop-core)
+    "$zig" cc "${flags[@]}" -static -I"$wr" "$tests/test_game.c" -o "$stage/TestGame.exe"
+    "$zig" cc "${flags[@]}" -UNDEBUG -static -I"$wr" "$tests/adapter.c" \
+        "$wr"/{profile,runtime}.c -o "$stage/TestAdapter.exe" -lbcrypt -lshell32
+    "$zig" cc -std=c11 -O1 -UNDEBUG -Wall -Wextra -Werror -I"$wr" "$tests/core.c" \
+        "$wr"/{profile,runtime}.c -o "$stage/workshop-core"
     "$zig" cc "${flags[@]}" -static tests/integration/fd_range/test_process.c -o "$stage/TestHolder.exe"
     "$zig" cc "${flags[@]}" -municode -static tests/integration/powershell_shim/probe.c -o "$stage/probe.exe"
 fi
 for artifact in "${artifacts[@]}"; do
     mv -T "$stage/$artifact" "build/$artifact"
 done
-sha256sum build/ddfix_fd_probe.dll build/powershell.exe
+sha256sum build/ddfix_fd_probe.dll build/powershell.exe build/ddfix_workshop_ready.dll
