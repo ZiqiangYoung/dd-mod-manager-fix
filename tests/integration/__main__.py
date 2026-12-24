@@ -1,12 +1,13 @@
-"""Exercise the selected fixes in a disposable copy of a Proton prefix."""
+"""Exercise the selected fixes in a disposable Proton prefix."""
 
 import argparse
 import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
-from src.core import GAME, PREFIX, STATE, Context, check
+from src.core import GAME, PREFIX, STATE, STEAM, Context, check
 from src.fixes.fd_range import fix
 from src.fixes.powershell_shim.wine import flush_wineserver, wine_context
 
@@ -48,16 +49,25 @@ def main() -> None:
     )
     parser.add_argument("--game-dir", type=Path, default=GAME, help="Game directory for fd-range")
     parser.add_argument("--original", type=Path, help="Stock executable or backup for fd-range")
-    parser.add_argument("--prefix", type=Path, default=PREFIX, help="Proton prefix to copy")
+    parser.add_argument(
+        "--prefix", type=Path, help="Proton prefix to copy (shim alone defaults to a fresh prefix)"
+    )
     parser.add_argument(
         "--wine", type=Path, help="Override the Wine executable detected from the prefix"
     )
     args = parser.parse_args()
 
-    wine, _ = wine_context(args.prefix, args.wine)
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="ddfix.") as tmp:
         work = Path(tmp)
-        prefix = prepare_prefix(work, args.prefix)
+        fresh = args.suite == "powershell-shim" and args.prefix is None
+        if fresh:
+            prefix = work / "prefix"
+            loader = args.wine or STEAM / "steamapps/common/Proton 11.0/files/bin/wine"
+            wine, _ = wine_context(prefix, loader)
+        else:
+            source = args.prefix or PREFIX
+            wine, _ = wine_context(source, args.wine)
+            prefix = prepare_prefix(work, source)
         ctx = Context(work / "test", prefix, work / "state", wine)
         home = work / "home"
         home.mkdir()
@@ -66,6 +76,10 @@ def main() -> None:
             "DISPLAY",
             "WAYLAND_DISPLAY",
             "DDFIX_TRACE",
+            "SDL_DYNAMIC_API",
+            "DDFIX_WORKSHOP_READY_VERSION",
+            "DDFIX_WORKSHOP_READY_INTENT",
+            "DDFIX_WORKSHOP_READY_MOD_PROFILE",
             "XDG_CONFIG_HOME",
             "XDG_CACHE_HOME",
             "XDG_DATA_HOME",
@@ -79,6 +93,9 @@ def main() -> None:
         )
         _, env = wine_context(prefix, wine)
         try:
+            if fresh:
+                subprocess.run([wine, "wineboot", "-i"], cwd=work, env=env, timeout=60, check=True)
+                flush_wineserver(wine, env)
             if args.suite in ("all", "fd-range"):
                 backup = fix.backup_path(STATE)
                 original = args.original or (

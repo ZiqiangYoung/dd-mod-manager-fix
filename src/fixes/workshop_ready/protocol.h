@@ -5,7 +5,8 @@
  * Only accept this exact relative path. SDL loads the absolute path as ANSI. */
 #define WR_ROOT L"C:\\DDModManagerFix\\workshop-ready\\"
 #define WR_ACTIVE WR_ROOT L"active.json"
-#define WR_DLL_RELATIVE L"v1\\ddfix_workshop_ready.dll"
+#define WR_DLL_RELATIVE_ASCII "v1\\ddfix_workshop_ready.dll"
+#define WR_DLL_RELATIVE L"" WR_DLL_RELATIVE_ASCII
 #define WR_DLL WR_ROOT WR_DLL_RELATIVE
 
 /* Private child environment. Remove -skipfeflow before CreateProcessW. Keep

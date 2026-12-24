@@ -11,9 +11,10 @@
 #include <wctype.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "launch_policy.h"
 
 #define LIMIT 32767
-#define VERSION L"dd-mod-manager-fix powershell-shim 0.2.0"
+#define VERSION L"dd-mod-manager-fix powershell-shim 0.3.0"
 
 typedef struct {
     wchar_t *file;
@@ -287,46 +288,6 @@ static int registry(int argc, wchar_t **argv) {
     return error ? fail(L"Cannot update Wine load order", error) : 0;
 }
 
-/* Quote argv[0] using Windows command-line escaping, including trailing slashes. */
-static wchar_t *command_line(const Launch *launch) {
-    wchar_t *line = calloc(LIMIT, sizeof(wchar_t));
-    size_t used = 0, slashes = 0;
-    if (!line || !append(line, &used, L'"')) {
-        free(line);
-        return NULL;
-    }
-    for (const wchar_t *p = launch->file;; ++p) {
-        if (*p == L'\\') {
-            ++slashes;
-            continue;
-        }
-        size_t needed = (*p == L'"' || !*p) ? 2 * slashes : slashes;
-        for (size_t n = 0; n < needed; ++n)
-            if (!append(line, &used, L'\\'))
-                goto too_long;
-        slashes = 0;
-        if (*p == L'"' && !append(line, &used, L'\\'))
-            goto too_long;
-        if (!*p)
-            break;
-        if (!append(line, &used, *p))
-            goto too_long;
-    }
-    if (!append(line, &used, L'"'))
-        goto too_long;
-    if (launch->arguments[0]) {
-        if (!append(line, &used, L' '))
-            goto too_long;
-        for (const wchar_t *p = launch->arguments; *p; ++p)
-            if (!append(line, &used, *p))
-                goto too_long;
-    }
-    return line;
-too_long:
-    free(line);
-    return NULL;
-}
-
 int wmain(int argc, wchar_t **argv) {
     const wchar_t *encoded = NULL;
     if (argc >= 2 && (!wcscmp(argv[1], L"--get-override") || !wcscmp(argv[1], L"--set-override") ||
@@ -366,15 +327,18 @@ int wmain(int argc, wchar_t **argv) {
     DWORD attributes = GetFileAttributesW(launch.directory);
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY))
         return fail(L"WorkingDirectory does not exist", ERROR_PATH_NOT_FOUND);
-    wchar_t *line = command_line(&launch);
-    if (!line)
-        return fail(L"Windows command line is too long", ERROR_BAD_ARGUMENTS);
+    wchar_t *line = calloc(LIMIT, sizeof(*line)), *environment = NULL;
+    if (!line ||
+        !prepare_launch(launch.file, launch.arguments, line, LIMIT, &environment, log_line))
+        return fail(L"Cannot prepare Windows command line", ERROR_BAD_ARGUMENTS);
     STARTUPINFOW startup = {0};
     PROCESS_INFORMATION process = {0};
     startup.cb = sizeof(startup);
-    BOOL created = CreateProcessW(launch.file, line, NULL, NULL, FALSE, 0, NULL, launch.directory,
-                                  &startup, &process);
+    DWORD flags = environment ? CREATE_UNICODE_ENVIRONMENT : 0;
+    BOOL created = CreateProcessW(launch.file, line, NULL, NULL, FALSE, flags, environment,
+                                  launch.directory, &startup, &process);
     DWORD error = created ? ERROR_SUCCESS : GetLastError();
+    free(environment);
     free(line);
     free(script);
     free(launch.file);

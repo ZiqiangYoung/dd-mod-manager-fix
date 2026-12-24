@@ -11,3 +11,7 @@ typedef struct {
 
 /* Caller owns the (large) output buffer. No partial results on failure. */
 bool profile_parse(const char *data, size_t size, SteamMods *out);
+
+/* Only the two fields in the v1 prefix selector are allowed. */
+enum { WR_MAX_SELECTOR = 4096 };
+bool selector_parse(const char *data, size_t size);

@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "protocol.h"
 #include <string.h>
 
 enum { MAX_DEPTH = 32, MAX_STRING = 4096 };
@@ -212,4 +213,37 @@ bool profile_parse(const char *data, size_t size, SteamMods *out) {
     }
     out->count = 0;
     return false;
+}
+
+bool selector_parse(const char *data, size_t size) {
+    if (!data || !size || size > WR_MAX_SELECTOR)
+        return false;
+    const unsigned char *start = (const unsigned char *)data;
+    Parser s = {start, start + size, NULL};
+    bool version = false, dll = false;
+    space(&s);
+    if (!take(&s, '{'))
+        return false;
+    do {
+        char key[sizeof("version")], path[sizeof(WR_DLL_RELATIVE_ASCII)];
+        space(&s);
+        if (!string(&s, key, sizeof(key)))
+            return false;
+        space(&s);
+        if (!take(&s, ':'))
+            return false;
+        space(&s);
+        if (!version && !strcmp(key, "version") && take(&s, '1'))
+            version = true;
+        else if (!dll && !strcmp(key, "dll") && string(&s, path, sizeof(path)) &&
+                 !strcmp(path, WR_DLL_RELATIVE_ASCII))
+            dll = true;
+        else
+            return false;
+        space(&s);
+    } while (take(&s, ','));
+    if (!version || !dll || !take(&s, '}'))
+        return false;
+    space(&s);
+    return s.p == s.end;
 }

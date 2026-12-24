@@ -12,7 +12,7 @@ from src.fixes.powershell_shim import PowerShellShimFix, fix, wine
 from tests.fixtures import executable, proton_prefix, snapshot
 
 OVERRIDES = r"[Software\\Wine\\DllOverrides] 123"
-BINARY = b"MZ" + "dd-mod-manager-fix powershell-shim 0.2.0".encode("utf-16-le")
+BINARY = b"MZ" + "dd-mod-manager-fix powershell-shim 0.3.0".encode("utf-16-le")
 
 
 class ShimTests(unittest.TestCase):

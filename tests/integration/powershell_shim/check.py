@@ -1,6 +1,7 @@
 """Launch the installed shim and a real child process inside the scratch prefix."""
 
 import base64
+import json
 import shutil
 import subprocess
 import time
@@ -19,9 +20,15 @@ def windows(path: Path) -> str:
     return "Z:" + str(path.resolve()).replace("/", "\\")
 
 
-def verify_child(directory: Path, report: Path, arguments: list[str]) -> None:
+INHERITED = "子进程=unchanged"
+UNPROTECTED = ("", "", "", "")
+
+
+def verify_child(
+    directory: Path, report: Path, arguments: list[str], policy: tuple[str, ...] = UNPROTECTED
+) -> None:
     # Start-Process returns before the child has necessarily finished writing.
-    expected = [windows(directory), windows(report), *arguments, ""]
+    expected = [windows(directory), windows(report), *arguments, *policy, INHERITED, ""]
     size = len("\0".join(expected).encode("utf-16-le"))
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
@@ -30,13 +37,21 @@ def verify_child(directory: Path, report: Path, arguments: list[str]) -> None:
         time.sleep(0.05)
     check(report.exists(), f"Probe did not write {report}")
     records = report.read_bytes().decode("utf-16-le").split("\0")
-    check(records == expected, f"Expected cwd and argv {expected!r}, got {records!r}")
+    check(records == expected, f"Expected cwd, argv and environment {expected!r}, got {records!r}")
 
 
 def invocations(work: Path, loader: Path, env: dict[str, str], binary: Path) -> None:
-    def invoke(arguments: list[str], expected: int = 0) -> bytes:
+    env = env | {"DDFIX_PROBE_INHERITED": INHERITED}
+
+    def invoke(
+        arguments: list[str], expected: int = 0, extra: dict[str, str] | None = None
+    ) -> bytes:
         result = subprocess.run(
-            [loader, binary, *arguments], cwd=work, env=env, capture_output=True, timeout=30
+            [loader, binary, *arguments],
+            cwd=work,
+            env=env | (extra or {}),
+            capture_output=True,
+            timeout=30,
         )
         check(
             result.returncode == expected,
@@ -45,15 +60,16 @@ def invocations(work: Path, loader: Path, env: dict[str, str], binary: Path) -> 
         )
         return result.stdout
 
-    def encoded(script: str, expected: int = 0) -> None:
+    def encoded(script: str, expected: int = 0, extra: dict[str, str] | None = None) -> None:
         data = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
         invoke(
             ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", data],
             expected,
+            extra,
         )
 
     check(
-        b"dd-mod-manager-fix powershell-shim 0.2.0" in invoke(["--version"]), "Wrong shim version"
+        b"dd-mod-manager-fix powershell-shim 0.3.0" in invoke(["--version"]), "Wrong shim version"
     )
     directory = work / "中文 O'Brien"
     directory.mkdir()
@@ -92,6 +108,104 @@ def invocations(work: Path, loader: Path, env: dict[str, str], binary: Path) -> 
     array = "@(" + ",".join(map(quote, parts)) + ")"
     encoded(f"Start-Process -WorkingDirectory {dir_arg} -ArgumentList {array} -FilePath {file_arg}")
     verify_child(directory, report, arguments)
+
+    # Only a renamed probe is launched. All selector and DLL writes stay on scratch C:.
+    root = work / "prefix/drive_c/DDModManagerFix/workshop-ready"
+    active = root / "active.json"
+    dll = root / "v1/ddfix_workshop_ready.dll"
+    game = directory / "_windows/win64/Darkest.exe"
+    other = directory / "_windowsnosteam/win64/Darkest.exe"
+    for path in (game, other):
+        path.parent.mkdir(parents=True)
+        shutil.copyfile(child, path)
+    profile = directory / "有 空格 launch_options.json"
+    mod_path = windows(profile).replace("\\", "/")
+    steam = '{"version":1,"mods":[{"source":"Steam","name":"123"}]}'
+    profile.write_text(steam)
+    selector = json.dumps({"version": 1, "dll": r"v1\ddfix_workshop_ready.dll"})
+    args = [
+        "-skipfeflow",
+        "-profile",
+        "steam_profile_1",
+        "-mod_profile",
+        mod_path,
+        "",
+        'a"b',
+        "x -skipfeflow",
+        "C:\\trailing space\\",
+        'a\\"b',
+    ]
+    protected = (
+        r"C:\DDModManagerFix\workshop-ready\v1\ddfix_workshop_ready.dll",
+        "1",
+        "autoload",
+        mod_path,
+    )
+
+    def launch(
+        label: str,
+        *,
+        strip: bool = False,
+        policy: tuple[str, ...] = UNPROTECTED,
+        executable: Path = game,
+        extra: dict[str, str] | None = None,
+        arguments: list[str] = args,
+    ) -> None:
+        report = directory / f"{label}.bin"
+        raw = subprocess.list2cmdline([windows(report), *arguments])
+        target = quote(windows(executable).replace("\\", "/"))
+        encoded(
+            f"Start-Process -FilePath {target} -WorkingDirectory {dir_arg} -ArgumentList {quote(raw)}",
+            extra=extra,
+        )
+        verify_child(directory, report, arguments[1:] if strip else arguments, policy)
+        print(f"PASS powershell-shim {label}")
+
+    launch("inactive")
+    dll.parent.mkdir(parents=True)
+    active.write_text(selector)
+    shutil.copyfile(BUILD / dll.name, dll)
+    launch("protected", strip=True, policy=protected)
+    launch("nosteam", executable=other)
+    launch("duplicate", arguments=[*args, "-profile", "steam_profile_2"])
+    profile.write_text(steam.replace("Steam", "Local"))
+    launch("local")
+    profile.write_text(steam)
+    external = r"C:\External\foreign.dll"
+    launch(
+        "conflict", strip=True, policy=(external, "", "", ""), extra={"SDL_DYNAMIC_API": external}
+    )
+    active.write_text('{"version":1,"dll":"../foreign.dll"}')
+    launch("invalid-selector", strip=True)
+    active.write_text(selector)
+    profile.write_text("{")
+    launch("invalid-profile", strip=True)
+    profile.unlink()
+    launch("missing-profile", strip=True)
+    profile.write_text(steam)
+    dll.unlink()
+    launch("missing-dll", strip=True)
+    dll.mkdir()
+    launch("directory-dll", strip=True)
+    profile.write_text(steam.replace("Steam", "Local"))
+    launch("local-without-dll")
+    logs = list(
+        (work / "prefix/drive_c/users").glob(
+            "*/AppData/Local/dd-mod-manager-fix/powershell-shim.log"
+        )
+    )
+    check(len(logs) == 1, "Expected one scratch shim log")
+    log = logs[0].read_text()
+    for text in (
+        "protected launch, Steam mods=1",
+        "existing SDL_DYNAMIC_API preserved",
+        "invalid active.json",
+        "invalid -mod_profile",
+        "missing or non-regular runtime DLL",
+    ):
+        check(text in log, f"Missing launch decision in shim log: {text}")
+    check(log.count("protected launch,") == 1, "Unexpected protected launch")
+    check(log.count("auto-load disabled,") == 6, "Unexpected number of menu-only launches")
 
     missing_file = quote(windows(directory / "missing.exe"))
     missing_dir = quote(windows(directory / "missing"))

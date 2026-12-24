@@ -25,22 +25,25 @@ stage=$(mktemp -d build/stage.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 flags=(-target x86_64-windows-gnu -Os -Wall -Wextra -Werror -s)
 artifacts=(ddfix_fd_probe.dll powershell.exe ddfix_workshop_ready.dll)
+ps=src/fixes/powershell_shim
 wr=src/fixes/workshop_ready
 tests=tests/integration/workshop_ready
 "$zig" cc "${flags[@]}" -std=c11 -shared "$wr"/{bootstrap,game,profile,runtime}.c \
     -o "$stage/ddfix_workshop_ready.dll" -lbcrypt -lshell32
 "$zig" cc "${flags[@]}" -std=c++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics \
     -Ithird_party/godot -shared src/fixes/fd_range/fd_probe.cpp -o "$stage/ddfix_fd_probe.dll" -ladvapi32
-"$zig" cc "${flags[@]}" -municode -static src/fixes/powershell_shim/powershell.c \
-    -o "$stage/powershell.exe" -ladvapi32
+"$zig" cc "${flags[@]}" -municode -static "$ps"/{powershell,launch_policy}.c "$wr/profile.c" \
+    -o "$stage/powershell.exe" -ladvapi32 -lshell32
 
 if [[ $# -eq 1 ]]; then
-    artifacts+=(TestHolder.exe probe.exe TestGame.exe TestAdapter.exe workshop-core)
+    artifacts+=(TestHolder.exe probe.exe TestGame.exe TestAdapter.exe workshop-core launch-policy)
     "$zig" cc "${flags[@]}" -static -I"$wr" "$tests/test_game.c" -o "$stage/TestGame.exe"
     "$zig" cc "${flags[@]}" -UNDEBUG -static -I"$wr" "$tests/adapter.c" \
         "$wr"/{profile,runtime}.c -o "$stage/TestAdapter.exe" -lbcrypt -lshell32
     "$zig" cc -std=c11 -O1 -UNDEBUG -Wall -Wextra -Werror -I"$wr" "$tests/core.c" \
         "$wr"/{profile,runtime}.c -o "$stage/workshop-core"
+    "$zig" cc -O1 -UNDEBUG -Wall -Wextra -Werror -I"$ps" tests/integration/powershell_shim/policy.c \
+        "$wr/profile.c" -o "$stage/launch-policy"
     "$zig" cc "${flags[@]}" -static tests/integration/fd_range/test_process.c -o "$stage/TestHolder.exe"
     "$zig" cc "${flags[@]}" -municode -static tests/integration/powershell_shim/probe.c -o "$stage/probe.exe"
 fi
